@@ -27,7 +27,7 @@
     "directory": "packages/utils"
   },
   "dependencies": {
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "store": "^2.0.12"
   },
   "devDependencies": {
