@@ -1,0 +1,98 @@
+name: Deploy app preview to Cloudflare Pages
+
+# Every branch gets a preview of the MatGUI app itself, built from that branch:
+# the matgui.matdata.eu site (Matdata-eu/matgui-matdata, main) with its jsDelivr
+# links to @matdata/yasgui swapped for this branch's build. It is served at
+# https://<branch>.matgui-app-preview.pages.dev. The Cloudflare Pages project is
+# called matgui-app-preview and is created on the first run.
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: cloudflare-app-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not available (not set yet, or a Dependabot run); skipping the app preview."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: check
+    if: needs.check.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check out the app site
+        uses: actions/checkout@v5
+        with:
+          repository: Matdata-eu/matgui-matdata
+          ref: main
+          path: app-site
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build MatGUI
+        run: npm run build
+
+      - name: Prepare deployment directory
+        run: |
+          mkdir -p deployment/matgui
+          cp -r app-site/src/. deployment/
+          # The IIFE bundle, its CSS and the fonts/images the CSS references.
+          shopt -s nullglob
+          cp build/yasgui.min.* build/yasgui-* deployment/matgui/
+          # Load this branch's build instead of the released one from jsDelivr.
+          find deployment -name '*.html' -exec sed -i -E \
+            's#https://cdn\.jsdelivr\.net/npm/@matdata/yasgui@[^/"]*/build/#matgui/#g' {} +
+          if grep -rq 'cdn.jsdelivr.net/npm/@matdata/yasgui@' deployment --include='*.html'; then
+            echo "::error::Some @matdata/yasgui jsDelivr links were not replaced."
+            exit 1
+          fi
+          # Keep previews out of search engines.
+          printf '/*\n  X-Robots-Tag: noindex\n' >> deployment/_headers
+          ls -la deployment deployment/matgui
+
+      - name: Deploy to Cloudflare Pages
+        id: deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+          # Create the project on the first run. The Cloudflare API sometimes fails
+          # this call (code 8000000), so retry, and accept "already exists".
+          preCommands: for i in 1 2 3; do out=$(npx wrangler pages project create matgui-app-preview --production-branch=main 2>&1) && break; echo "$out"; echo "$out" | grep -qi "already exists" && break; sleep 15; done
+          command: pages deploy deployment --project-name=matgui-app-preview --branch=${{ github.ref_name }} --commit-hash=${{ github.sha }} --commit-dirty=true
+
+      - name: Preview URLs
+        run: |
+          echo "### MatGUI app preview" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Branch alias: ${{ steps.deploy.outputs.pages-deployment-alias-url }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- This deployment: ${{ steps.deploy.outputs.deployment-url }}" >> "$GITHUB_STEP_SUMMARY"

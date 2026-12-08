@@ -47,6 +47,11 @@ The **documentation for Matgui is hosted on Cloudflare Pages**:
   - Updated automatically with every commit
   - Test latest features before release
 
+- **🔍 App previews**: `https://<branch>.matgui-app-preview.pages.dev/`
+  - The matgui.matdata.eu app, running this repository's build of that branch
+  - Deployed for every pushed branch (main at [https://matgui-app-preview.pages.dev/](https://matgui-app-preview.pages.dev/))
+  - Removed again when the branch is deleted
+
 The documentation is version-tagged with the repository, ensuring consistency between code and documentation across releases.
 
 ## Features
