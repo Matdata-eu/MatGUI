@@ -31,7 +31,8 @@ export const MAX_METADATA_BYTES = 5_000_000;
 
 export const RDF_ACCEPT = "text/turtle, application/n-triples;q=0.9, application/n-quads;q=0.8, text/n3;q=0.7";
 
-export type MetadataStatus = "ok" | "unavailable";
+/** "loading" only occurs in the intermediate result passed to FetchInit.onProgress */
+export type MetadataStatus = "ok" | "unavailable" | "loading";
 
 export interface ServiceDescription {
   languages: string[];
@@ -89,6 +90,11 @@ export interface FetchInit {
   signal?: AbortSignal;
   /** Time-out of each request: a source that times out is reported as unavailable */
   timeoutMs?: number;
+  /**
+   * Called with the service description while /.well-known/void is still being requested
+   * (voidStatus "loading"), so it can be shown without waiting for the VoID request.
+   */
+  onProgress?: (metadata: EndpointMetadata) => void;
 }
 
 /**
@@ -386,6 +392,7 @@ export async function fetchEndpointMetadata(endpoint: string, init: FetchInit = 
     metadata.voidError = "Invalid endpoint URL";
     return metadata;
   }
+  init.onProgress?.({ ...metadata, voidStatus: "loading" });
   try {
     const { quads, truncated } = await fetchRdf(voidUrl, init);
     if (truncated) metadata.truncated = true;

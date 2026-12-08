@@ -116,6 +116,8 @@ export default class EndpointDescribePanel {
   private queue: Array<{ key: string; start: () => Promise<void>; cancel: () => void }> = [];
   private activeCount = 0;
   private metadataController: AbortController | undefined;
+  /** Service description shown while the VoID request is still running */
+  private partialMetadata: { endpoint: string; metadata: EndpointMetadata } | undefined;
   private renderedEndpoint: string | undefined | null = null;
   private autocompleteLoads = new Map<string, Promise<void>>();
   /** Set when the overview is shown as the "Endpoint" view of the side panel */
@@ -463,7 +465,11 @@ export default class EndpointDescribePanel {
       return;
     }
     if (this.config.autocomplete) container.appendChild(this.renderAutocompleteToggle(endpoint));
-    const metadata = this.store.getMetadata(endpoint);
+    const partial =
+      this.metadataController && this.partialMetadata?.endpoint === endpoint
+        ? this.partialMetadata.metadata
+        : undefined;
+    const metadata = partial || this.store.getMetadata(endpoint);
     const card = el("div", "yasgui-describe__card");
     const heading = el("div", "yasgui-describe__card-heading");
     heading.appendChild(el("strong", undefined, "Service description & VoID"));
@@ -486,16 +492,18 @@ export default class EndpointDescribePanel {
     const status = el("div", "yasgui-describe__status-list");
     status.append(
       this.statusBadge("Service description", metadata.sdStatus === "ok", metadata.sdError),
-      this.statusBadge(
-        "VoID",
-        metadata.voidStatus === "ok",
-        metadata.voidError,
-        metadata.voidSource === "service-description"
-          ? "Found in the service description"
-          : metadata.voidSource === "well-known"
-            ? "Found at /.well-known/void"
-            : undefined,
-      ),
+      metadata.voidStatus === "loading"
+        ? el("span", "yasgui-describe__badge", "VoID: looking at /.well-known/void…")
+        : this.statusBadge(
+            "VoID",
+            metadata.voidStatus === "ok",
+            metadata.voidError,
+            metadata.voidSource === "service-description"
+              ? "Found in the service description"
+              : metadata.voidSource === "well-known"
+                ? "Found at /.well-known/void"
+                : undefined,
+          ),
     );
     card.appendChild(status);
 
@@ -521,7 +529,7 @@ export default class EndpointDescribePanel {
         ),
       );
     }
-    if (metadata.sdStatus !== "ok" && metadata.voidStatus !== "ok") {
+    if (metadata.sdStatus !== "ok" && metadata.voidStatus === "unavailable") {
       card.appendChild(
         el(
           "p",
@@ -981,6 +989,12 @@ export default class EndpointDescribePanel {
         ...init,
         signal: controller.signal,
         timeoutMs: Math.min(this.config.timeoutMs, 20000),
+        // Show the service description right away while /.well-known/void is still loading
+        onProgress: (partial) => {
+          if (this.metadataController !== controller) return;
+          this.partialMetadata = { endpoint, metadata: partial };
+          if (this.endpoint === endpoint) this.renderMetadata();
+        },
       });
       this.store.setMetadata(endpoint, metadata);
     } catch (e) {
@@ -997,7 +1011,10 @@ export default class EndpointDescribePanel {
         });
       }
     } finally {
-      if (this.metadataController === controller) this.metadataController = undefined;
+      if (this.metadataController === controller) {
+        this.metadataController = undefined;
+        this.partialMetadata = undefined;
+      }
       if (this.endpoint === endpoint) this.renderMetadata();
     }
   }
