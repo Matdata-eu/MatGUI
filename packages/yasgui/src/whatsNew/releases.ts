@@ -32,6 +32,9 @@ export const releases: Release[] = [
       n(
         "Endpoint panel: VoID statistics embedded in the service description (e.g. UniProt, Rhea) are shown, with their graph name; hover the VoID badge to see where they were found",
       ),
+      i(
+        "Endpoint panel: the service description shows as soon as it arrives, while /.well-known/void is still loading",
+      ),
       i("Endpoint panel: /.well-known/void is only requested when the service description has no VoID"),
       f("Endpoint panel: a /.well-known/void that doesn't answer no longer makes the service description time out"),
     ],
