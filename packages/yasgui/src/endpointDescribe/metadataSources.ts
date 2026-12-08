@@ -3,7 +3,10 @@
  *
  * - SD: https://www.w3.org/TR/sparql11-service-description/ is returned by the endpoint
  *   itself when it is dereferenced without a query.
- * - VoID: https://www.w3.org/TR/void/ is commonly published at /.well-known/void
+ * - VoID: https://www.w3.org/TR/void/ is often embedded in the service description (e.g. by
+ *   void-generator, as sd:Graph nodes with VoID statistics) or published at /.well-known/void.
+ *   The service description is read first; /.well-known/void is only requested when the
+ *   service description holds no VoID.
  *
  * Both are optional. Failures (CORS, 404, HTML responses, unsupported formats) are expected
  * and are reported as "unavailable".
@@ -76,12 +79,16 @@ export interface EndpointMetadata {
   voidError?: string;
   /** The description was larger than MAX_METADATA_BYTES and only partially read */
   truncated?: boolean;
+  /** Where the VoID description was found */
+  voidSource?: "service-description" | "well-known";
 }
 
 export interface FetchInit {
   headers?: { [key: string]: string };
   withCredentials?: boolean;
   signal?: AbortSignal;
+  /** Time-out of each request: a source that times out is reported as unavailable */
+  timeoutMs?: number;
 }
 
 /**
@@ -201,17 +208,31 @@ export function extractVoidDatasets(quads: N3.Quad[]): VoidDataset[] {
       .filter((q) => q.predicate.value === VOID + "classPartition" || q.predicate.value === VOID + "propertyPartition")
       .map((q) => q.object.value),
   );
+  // Named graphs of a service description: <ng> sd:name <graph> ; sd:graph <graph description>
+  const graphNames = new Map<string, string>();
+  for (const quad of quads) {
+    if (quad.predicate.value !== SD + "graph") continue;
+    const name = index.values(quad.subject.value, SD + "name")[0];
+    if (name && !graphNames.has(quad.object.value)) graphNames.set(quad.object.value, name);
+  }
+  // Graph descriptions in a service description (sd:Graph) carry VoID statistics too, often
+  // without void:triples (e.g. void-generator only gives entities, classes and partitions)
   const candidates = unique([
     ...index.subjectsOfType(VOID + "Dataset"),
+    ...index.subjectsOfType(SD + "Graph"),
+    ...graphNames.keys(),
     ...index.subjectsWith(VOID + "triples"),
     ...index.subjectsWith(VOID + "sparqlEndpoint"),
+    ...index.subjectsWith(VOID + "classPartition"),
+    ...index.subjectsWith(VOID + "propertyPartition"),
+    ...index.subjectsWith(VOID + "entities"),
   ]).filter((iri) => !partitions.has(iri) && index.values(iri, RDF_TYPE).indexOf(VOID + "Linkset") < 0);
   const linksets = index.subjectsWith(VOID + "subjectsTarget");
 
   const datasets: VoidDataset[] = candidates.map((iri) => ({
     iri,
     blank: index.blankNodes.has(iri) || undefined,
-    title: index.values(iri, DCTERMS + "title")[0] || index.values(iri, RDFS_LABEL)[0],
+    title: index.values(iri, DCTERMS + "title")[0] || index.values(iri, RDFS_LABEL)[0] || graphNames.get(iri),
     triples: index.number(iri, VOID + "triples"),
     entities: index.number(iri, VOID + "entities"),
     classes: index.number(iri, VOID + "classes"),
@@ -230,10 +251,10 @@ export function extractVoidDatasets(quads: N3.Quad[]): VoidDataset[] {
         triples: index.number(ls, VOID + "triples"),
       })),
   }));
-  // Only keep datasets that tell something about the data
+  // Only keep datasets that tell something about the data (a graph name alone doesn't)
   return datasets.filter(
     (d) =>
-      d.title ||
+      (d.title && d.title !== graphNames.get(d.iri)) ||
       d.triples !== undefined ||
       d.entities !== undefined ||
       d.classes !== undefined ||
@@ -273,18 +294,38 @@ export async function readLimited(response: Response, maxBytes: number): Promise
 }
 
 async function fetchRdf(url: string, init: FetchInit): Promise<{ quads: N3.Quad[]; truncated: boolean }> {
-  const response = await fetch(url, {
-    method: "GET",
-    headers: { ...(init.headers || {}), Accept: RDF_ACCEPT },
-    credentials: init.withCredentials ? "include" : "same-origin",
-    mode: "cors",
-    signal: init.signal,
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
-  const { text, truncated } = await readLimited(response, MAX_METADATA_BYTES);
-  const content = truncated ? cutAtLastStatement(text) : text;
-  if (!content.trim()) throw new Error(truncated ? "Description too large" : "Empty response");
-  return { quads: parseRdf(content, response.headers.get("Content-Type"), response.url || url), truncated };
+  // Each request gets its own time-out, so a source that hangs doesn't take the others down
+  const controller = new AbortController();
+  let timedOut = false;
+  const onAbort = () => controller.abort();
+  if (init.signal?.aborted) controller.abort();
+  init.signal?.addEventListener("abort", onAbort);
+  const timer = init.timeoutMs
+    ? setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, init.timeoutMs)
+    : undefined;
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { ...(init.headers || {}), Accept: RDF_ACCEPT },
+      credentials: init.withCredentials ? "include" : "same-origin",
+      mode: "cors",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
+    const { text, truncated } = await readLimited(response, MAX_METADATA_BYTES);
+    const content = truncated ? cutAtLastStatement(text) : text;
+    if (!content.trim()) throw new Error(truncated ? "Description too large" : "Empty response");
+    return { quads: parseRdf(content, response.headers.get("Content-Type"), response.url || url), truncated };
+  } catch (e) {
+    if (timedOut) throw new Error(`Timed out after ${Math.round(init.timeoutMs! / 1000)} s`);
+    throw e;
+  } finally {
+    if (timer) clearTimeout(timer);
+    init.signal?.removeEventListener("abort", onAbort);
+  }
 }
 
 export function getWellKnownVoidUrl(endpoint: string): string | undefined {
@@ -305,6 +346,8 @@ function errorMessage(e: unknown): string {
 
 /**
  * Fetch the service description and VoID description of an endpoint.
+ * The service description is requested first. Only when it holds no VoID description is
+ * /.well-known/void requested as well.
  * Never throws (except when aborted): unavailable sources are flagged in the result.
  */
 export async function fetchEndpointMetadata(endpoint: string, init: FetchInit = {}): Promise<EndpointMetadata> {
@@ -314,40 +357,48 @@ export async function fetchEndpointMetadata(endpoint: string, init: FetchInit = 
     voidStatus: "unavailable",
     datasets: [],
   };
-  const isAbort = (e: unknown) => e instanceof Error && e.name === "AbortError";
+  const throwIfAborted = () => {
+    if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  };
 
-  const voidUrl = getWellKnownVoidUrl(endpoint);
-  const [sdResult, voidResult] = await Promise.allSettled([
-    fetchRdf(endpoint, init),
-    voidUrl ? fetchRdf(voidUrl, init) : Promise.reject(new Error("Invalid endpoint URL")),
-  ]);
-  if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-
-  let sdQuads: N3.Quad[] = [];
-  if (sdResult.status === "fulfilled") {
-    sdQuads = sdResult.value.quads;
-    if (sdResult.value.truncated) metadata.truncated = true;
-    metadata.sd = extractServiceDescription(sdQuads);
+  try {
+    const { quads, truncated } = await fetchRdf(endpoint, init);
+    if (truncated) metadata.truncated = true;
+    metadata.sd = extractServiceDescription(quads);
     if (metadata.sd) metadata.sdStatus = "ok";
     else metadata.sdError = "No service description found in the response";
-  } else if (!isAbort(sdResult.reason)) {
-    metadata.sdError = errorMessage(sdResult.reason);
+    // A service description may embed the VoID description
+    metadata.datasets = extractVoidDatasets(quads);
+  } catch (e) {
+    throwIfAborted();
+    metadata.sdError = errorMessage(e);
   }
+  throwIfAborted();
 
-  let voidQuads: N3.Quad[] = [];
-  if (voidResult.status === "fulfilled") {
-    voidQuads = voidResult.value.quads;
-    if (voidResult.value.truncated) metadata.truncated = true;
-  } else if (!isAbort(voidResult.reason)) {
-    metadata.voidError = errorMessage(voidResult.reason);
-  }
-  // A service description may embed VoID statistics as well
-  metadata.datasets = extractVoidDatasets([...sdQuads, ...voidQuads]);
   if (metadata.datasets.length > 0) {
     metadata.voidStatus = "ok";
-    delete metadata.voidError;
-  } else if (!metadata.voidError) {
-    metadata.voidError = "No VoID dataset description found";
+    metadata.voidSource = "service-description";
+    return metadata;
+  }
+
+  const voidUrl = getWellKnownVoidUrl(endpoint);
+  if (!voidUrl) {
+    metadata.voidError = "Invalid endpoint URL";
+    return metadata;
+  }
+  try {
+    const { quads, truncated } = await fetchRdf(voidUrl, init);
+    if (truncated) metadata.truncated = true;
+    metadata.datasets = extractVoidDatasets(quads);
+    if (metadata.datasets.length > 0) {
+      metadata.voidStatus = "ok";
+      metadata.voidSource = "well-known";
+    } else {
+      metadata.voidError = "No VoID dataset description found in the service description or at " + voidUrl;
+    }
+  } catch (e) {
+    throwIfAborted();
+    metadata.voidError = `No VoID in the service description, and ${voidUrl}: ${errorMessage(e)}`;
   }
   return metadata;
 }

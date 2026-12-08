@@ -486,7 +486,16 @@ export default class EndpointDescribePanel {
     const status = el("div", "yasgui-describe__status-list");
     status.append(
       this.statusBadge("Service description", metadata.sdStatus === "ok", metadata.sdError),
-      this.statusBadge("VoID", metadata.voidStatus === "ok", metadata.voidError),
+      this.statusBadge(
+        "VoID",
+        metadata.voidStatus === "ok",
+        metadata.voidError,
+        metadata.voidSource === "service-description"
+          ? "Found in the service description"
+          : metadata.voidSource === "well-known"
+            ? "Found at /.well-known/void"
+            : undefined,
+      ),
     );
     card.appendChild(status);
 
@@ -524,10 +533,11 @@ export default class EndpointDescribePanel {
     container.appendChild(card);
   }
 
-  private statusBadge(label: string, ok: boolean, error?: string): HTMLElement {
+  private statusBadge(label: string, ok: boolean, error?: string, source?: string): HTMLElement {
     const badge = el("span", `yasgui-describe__badge ${ok ? "ok" : "unavailable"}`);
     badge.textContent = `${label}: ${ok ? "available" : "not available"}`;
     if (!ok && error) badge.title = error;
+    if (ok && source) badge.title = source;
     return badge;
   }
 
@@ -963,16 +973,20 @@ export default class EndpointDescribePanel {
     const controller = new AbortController();
     this.metadataController = controller;
     this.renderMetadata();
-    const timeout = setTimeout(() => controller.abort(), Math.min(this.config.timeoutMs, 20000));
     try {
       const tab = this.yasgui.getTab();
       const init = (tab && tab.getEndpoint() === endpoint && (await tab.getRequestInit())) || {};
-      const metadata: EndpointMetadata = await fetchEndpointMetadata(endpoint, { ...init, signal: controller.signal });
+      // Each source gets its own time-out: a hanging /.well-known/void must not hide the service description
+      const metadata: EndpointMetadata = await fetchEndpointMetadata(endpoint, {
+        ...init,
+        signal: controller.signal,
+        timeoutMs: Math.min(this.config.timeoutMs, 20000),
+      });
       this.store.setMetadata(endpoint, metadata);
     } catch (e) {
       // Superseded by a newer request: nothing to store
       if (this.metadataController === controller) {
-        const message = controller.signal.aborted ? "Timed out" : e instanceof Error ? e.message : String(e);
+        const message = controller.signal.aborted ? "Cancelled" : e instanceof Error ? e.message : String(e);
         this.store.setMetadata(endpoint, {
           fetchedAt: Date.now(),
           sdStatus: "unavailable",
@@ -983,7 +997,6 @@ export default class EndpointDescribePanel {
         });
       }
     } finally {
-      clearTimeout(timeout);
       if (this.metadataController === controller) this.metadataController = undefined;
       if (this.endpoint === endpoint) this.renderMetadata();
     }
