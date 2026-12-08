@@ -25,6 +25,18 @@ const f = (text: string): ReleaseChange => ({ kind: "fixed", text });
 
 export const releases: Release[] = [
   {
+    version: "6.17.0",
+    date: "2026-12-08",
+    summary: "The endpoint panel finds VoID statistics in the service description.",
+    changes: [
+      n(
+        "Endpoint panel: VoID statistics embedded in the service description (e.g. UniProt, Rhea) are shown, with their graph name; hover the VoID badge to see where they were found",
+      ),
+      i("Endpoint panel: /.well-known/void is only requested when the service description has no VoID"),
+      f("Endpoint panel: a /.well-known/void that doesn't answer no longer makes the service description time out"),
+    ],
+  },
+  {
     version: "6.16.0",
     date: "2026-11-26",
     summary: "Easier to read graphs: grouped objects, your own node labels and shorter edge labels.",
