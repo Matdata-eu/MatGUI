@@ -386,7 +386,15 @@ describe("Endpoint describe metadata (SD / VoID)", () => {
           { status: 200, headers: { "Content-Type": "text/turtle" } },
         );
       };
-      const metadata = await fetchEndpointMetadata("https://example.org/sparql", { timeoutMs: 50 });
+      const progress: EndpointMetadata[] = [];
+      const metadata = await fetchEndpointMetadata("https://example.org/sparql", {
+        timeoutMs: 50,
+        onProgress: (partial) => progress.push(partial),
+      });
+      // The service description is reported before the VoID request ends
+      expect(progress).to.have.length(1);
+      expect(progress[0].sdStatus).to.equal("ok");
+      expect(progress[0].voidStatus).to.equal("loading");
       expect(metadata.sdStatus).to.equal("ok");
       expect(metadata.voidStatus).to.equal("unavailable");
       expect(metadata.voidError).to.contain("Timed out");
