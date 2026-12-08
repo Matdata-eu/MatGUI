@@ -171,6 +171,40 @@ const SD_TURTLE = `
   void:propertyPartition [ void:property <http://xmlns.com/foaf/0.1/name> ; void:triples 60 ] .
 `;
 
+const VOID_GENERATOR_SD = `
+prefix sd: <http://www.w3.org/ns/sparql-service-description#>
+prefix void: <http://rdfs.org/ns/void#>
+prefix xsd: <http://www.w3.org/2001/XMLSchema#>
+<https://example.org/sparql/> a sd:Service ;
+  sd:defaultDataset <https://example.org/sparql/#sparql-default-dataset> ;
+  sd:endpoint <https://example.org/sparql/> ;
+  sd:supportedLanguage sd:SPARQL11Query .
+<https://example.org/sparql/#sparql-default-dataset> a sd:Dataset ;
+  sd:defaultGraph <https://example.org/sparql/#sparql-default-graph> ;
+  sd:namedGraph <https://example.org/graph/fruits#fruits>, <https://example.org/graph/empty#empty> .
+<https://example.org/graph/fruits#fruits> a sd:NamedGraph ;
+  sd:name <https://example.org/graph/fruits> ;
+  sd:graph <https://example.org/.well-known/void#_graph_fruits> .
+<https://example.org/graph/empty#empty> a sd:NamedGraph ;
+  sd:name <https://example.org/graph/empty> ;
+  sd:graph <https://example.org/.well-known/void#_graph_empty> .
+<https://example.org/.well-known/void#_graph_empty> a sd:Graph .
+<https://example.org/.well-known/void#_graph_fruits> a sd:Graph ;
+  void:entities "15"^^xsd:long ;
+  void:classes "2"^^xsd:long ;
+  void:classPartition <https://example.org/.well-known/void#fruits!1!Apple>, <https://example.org/.well-known/void#fruits!2!Pear> ;
+  void:propertyPartition <https://example.org/.well-known/void#fruits!3!color> .
+<https://example.org/.well-known/void#fruits!1!Apple> void:class <https://example.org/schema#Apple> ;
+  void:entities "5"^^xsd:long ;
+  void:propertyPartition <https://example.org/.well-known/void#fruits!4!Apple-color> .
+<https://example.org/.well-known/void#fruits!4!Apple-color> void:property <https://example.org/schema#color> ;
+  void:triples "2"^^xsd:long .
+<https://example.org/.well-known/void#fruits!2!Pear> void:class <https://example.org/schema#Pear> ;
+  void:entities "3"^^xsd:long .
+<https://example.org/.well-known/void#fruits!3!color> void:property <https://example.org/schema#color> ;
+  void:triples "4"^^xsd:long .
+`;
+
 describe("Endpoint describe metadata (SD / VoID)", () => {
   it("extracts the service description", () => {
     const quads = parseRdf(SD_TURTLE, "text/turtle", "https://example.org/sparql");
@@ -298,6 +332,64 @@ describe("Endpoint describe metadata (SD / VoID)", () => {
       // VoID embedded in the service description is used as well
       expect(metadata.voidStatus).to.equal("ok");
       expect(metadata.datasets[0].triples).to.equal(1234);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("reads VoID from sd:Graph descriptions in the service description (void-generator)", () => {
+    const quads = parseRdf(VOID_GENERATOR_SD, "text/turtle", "https://example.org/sparql");
+    expect(extractServiceDescription(quads)).to.not.equal(undefined);
+    const datasets = extractVoidDatasets(quads);
+    expect(datasets).to.have.length(1);
+    expect(datasets[0].iri).to.equal("https://example.org/.well-known/void#_graph_fruits");
+    expect(datasets[0].title).to.equal("https://example.org/graph/fruits");
+    expect(datasets[0].entities).to.equal(15);
+    expect(datasets[0].classPartitions.map((p) => p.iri)).to.deep.equal([
+      "https://example.org/schema#Apple",
+      "https://example.org/schema#Pear",
+    ]);
+    expect(datasets[0].propertyPartitions[0]).to.deep.include({ iri: "https://example.org/schema#color", triples: 4 });
+  });
+
+  it("doesn't request /.well-known/void when the service description holds VoID", async () => {
+    const originalFetch = globalThis.fetch;
+    const requested: string[] = [];
+    try {
+      globalThis.fetch = async (input: any) => {
+        requested.push(String(input));
+        return new Response(VOID_GENERATOR_SD, { status: 200, headers: { "Content-Type": "text/turtle" } });
+      };
+      const metadata = await fetchEndpointMetadata("https://example.org/sparql/");
+      expect(requested).to.deep.equal(["https://example.org/sparql/"]);
+      expect(metadata.sdStatus).to.equal("ok");
+      expect(metadata.voidStatus).to.equal("ok");
+      expect(metadata.voidSource).to.equal("service-description");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("keeps the service description when /.well-known/void hangs", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async (input: any, init: any) => {
+        if (String(input).endsWith("/.well-known/void")) {
+          return new Promise<Response>((_resolve, reject) => {
+            init.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+          });
+        }
+        return new Response(
+          `@prefix sd: <http://www.w3.org/ns/sparql-service-description#> .
+           <https://example.org/sparql> a sd:Service ; sd:endpoint <https://example.org/sparql> ;
+             sd:supportedLanguage sd:SPARQL11Query .`,
+          { status: 200, headers: { "Content-Type": "text/turtle" } },
+        );
+      };
+      const metadata = await fetchEndpointMetadata("https://example.org/sparql", { timeoutMs: 50 });
+      expect(metadata.sdStatus).to.equal("ok");
+      expect(metadata.voidStatus).to.equal("unavailable");
+      expect(metadata.voidError).to.contain("Timed out");
     } finally {
       globalThis.fetch = originalFetch;
     }

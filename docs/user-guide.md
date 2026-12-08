@@ -971,7 +971,9 @@ Get to know an unfamiliar SPARQL endpoint while you write your queries. Click th
 When the panel opens, MatGUI looks for metadata that the endpoint publishes about itself:
 
 - The [SPARQL Service Description](https://www.w3.org/TR/sparql11-service-description/), returned by the endpoint URL when it is requested without a query. It lists the supported SPARQL features, extension functions, result formats and named graphs.
-- A [VoID](https://www.w3.org/TR/void/) dataset description at `/.well-known/void` (or embedded in the service description), with statistics such as the number of triples, classes, vocabularies and class/property partitions.
+- A [VoID](https://www.w3.org/TR/void/) dataset description, with statistics such as the number of triples, classes, vocabularies and class/property partitions. MatGUI first looks for it in the service description (for example the graph descriptions that [void-generator](https://github.com/JervenBolleman/void-generator) adds, shown with their graph name). Only when the service description has none does it request `/.well-known/void` on the endpoint's host. Hover the VoID badge to see where it was found.
+
+Each of the two requests has its own time-out, so a `/.well-known/void` that doesn't answer no longer hides the service description.
 
 Some descriptions are very large (Wikidata's includes statistics for every class and property). Only the first 5 MB are read; the panel mentions it when a description was cut off.
 
