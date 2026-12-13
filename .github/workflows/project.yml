@@ -1,0 +1,108 @@
+# Adds every issue and pull request of this repository to the organisation's
+# MatGUI project (https://github.com/orgs/Matdata-eu/projects/6).
+#
+# - New and reopened issues and pull requests are added as they come in. The
+#   project's own "Item added" workflow then sets their Status. Fields are set
+#   on the board.
+# - Run it by hand (Actions -> Project -> Run workflow) to add every existing
+#   issue and pull request, open and closed. One that is already on the
+#   project is skipped, so a second run is harmless.
+#
+# GITHUB_TOKEN cannot write to an organisation project, so this needs the
+# secret PROJECT_TOKEN, set in the repository (or as an organisation secret
+# shared with it): a fine-grained personal access token with resource owner
+# Matdata-eu, organisation permission "Projects: Read and write", and
+# repository permissions "Issues: Read" and "Pull requests: Read" on the MatGUI
+# repositories (MatGUI, matgui-matdata, yasgui-matdata, yasgui-table-plugin,
+# yasgui-geo-plugin, yasgui-graph-plugin, yasgui-chart-plugin,
+# yasgui-explain-plugin, sparql-formatter).
+name: Project
+
+on:
+  issues:
+    types: [opened, reopened]
+  # pull_request, not pull_request_target: GitHub now refuses to start
+  # pull_request_target runs on public repositories by default ("startup
+  # failure", and a "No jobs were run" email for every pull request). A pull
+  # request from a fork gets no secret, so it is not added here; add it on the
+  # board or with a manual run.
+  pull_request:
+    types: [opened, reopened]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: project-${{ github.event.issue.number || github.event.pull_request.number || 'backfill' }}
+
+env:
+  PROJECT_OWNER: Matdata-eu
+  PROJECT_NUMBER: 6
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+    steps:
+      # Without the secret (not set yet, a pull request from a fork, or one
+      # Dependabot opened) the job
+      # passes without doing anything rather than failing every pull request.
+      - if: env.PROJECT_TOKEN == ''
+        run: echo "::notice::PROJECT_TOKEN is not set; nothing added"
+      - if: env.PROJECT_TOKEN != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ env.PROJECT_TOKEN }}
+          script: |
+            const project = (await github.graphql(
+              `query($login: String!, $number: Int!) {
+                 organization(login: $login) { projectV2(number: $number) { id } }
+               }`,
+              { login: process.env.PROJECT_OWNER, number: Number(process.env.PROJECT_NUMBER) }
+            )).organization.projectV2;
+
+            const add = async (contentId, label) => {
+              const result = await github.graphql(
+                `mutation($project: ID!, $content: ID!) {
+                   addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } }
+                 }`,
+                { project: project.id, content: contentId }
+              );
+              core.info(`added ${label}`);
+              return result.addProjectV2ItemById.item.id;
+            };
+
+            if (context.eventName !== 'workflow_dispatch') {
+              const item = context.payload.issue || context.payload.pull_request;
+              await add(item.node_id, `#${item.number}`);
+              return;
+            }
+
+            // Backfill. The issues endpoint lists pull requests too, but under
+            // their issue id, so pull requests come from their own endpoint.
+            const options = { ...context.repo, state: 'all', per_page: 100 };
+            const issues = (await github.paginate(github.rest.issues.listForRepo, options))
+              .filter((issue) => !issue.pull_request);
+            const pulls = await github.paginate(github.rest.pulls.list, options);
+            const items = [...issues, ...pulls].sort((a, b) => a.number - b.number);
+            let failed = 0;
+            for (const item of items) {
+              try {
+                await add(item.node_id, `#${item.number}`);
+                // Stay under GitHub's limit on mutations per minute.
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+              } catch (error) {
+                // A race with another add (the project's own auto-add, or an
+                // event run) reports this; the item is on the project either way.
+                if (/Content already exists in this project/.test(error.message)) {
+                  core.info(`#${item.number} was already on the project`);
+                  continue;
+                }
+                failed += 1;
+                core.warning(`#${item.number}: ${error.message}`);
+              }
+            }
+            core.notice(`${items.length - failed} of ${items.length} issues and pull requests are on the project`);
+            if (failed) core.setFailed(`${failed} could not be added`);
