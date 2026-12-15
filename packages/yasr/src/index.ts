@@ -10,6 +10,9 @@ import { DescribePanel } from "./describe/DescribePanel";
 import type { DescribeOptions } from "./describe/DescribePanel";
 import type { DescribeDirection } from "./describe/resourceQuery";
 import { icon, type IconName } from "./describe/icons";
+import { DownloadMenu, type DownloadChoice } from "./downloadMenu";
+export { RDF_FORMATS, serializeRdf } from "./rdfExport";
+export type { RdfFormat, RdfFormatId } from "./rdfExport";
 import { getDefaultViewFromQuery, resolveViewToPlugin } from "./defaultView";
 export { getDefaultViewFromQuery, resolveViewToPlugin } from "./defaultView";
 
@@ -320,6 +323,7 @@ export class Yasr extends EventEmitter {
   }
   public destroy() {
     this.describePanel?.destroy();
+    this.downloadMenu?.destroy();
     if (this.drawnPlugin) this.plugins[this.drawnPlugin]?.destroy?.();
     this.removeAllListeners();
     this.rootEl.remove();
@@ -570,31 +574,19 @@ export class Yasr extends EventEmitter {
     this.draw();
     this.updateHistoryButtons();
   }
-  private downloadBtn: HTMLAnchorElement | undefined;
+  private downloadMenu: DownloadMenu | undefined;
   private drawDownloadIcon() {
-    this.downloadBtn = document.createElement("a");
-    addClass(this.downloadBtn, "yasr_btn", "yasr_downloadIcon");
-    this.downloadBtn.download = ""; // should default to the file name of the blob
-    this.downloadBtn.setAttribute("aria-label", "Download Results");
-    this.downloadBtn.setAttribute("tabindex", "0"); // anchor elements with no href are not automatically included in the tabindex
-    this.downloadBtn.setAttribute("role", "button");
-    this.downloadBtn.appendChild(icon("download"));
-    const labelEl = document.createElement("span");
-    labelEl.textContent = "Download";
-    this.downloadBtn.appendChild(labelEl);
-    this.downloadBtn.addEventListener("click", () => {
-      if (hasClass(this.downloadBtn, "disabled")) return;
-      this.download();
+    this.downloadMenu = new DownloadMenu({
+      getResults: () => this.results,
+      getDrawnPlugin: () => {
+        if (!this.drawnPlugin || !this.plugins[this.drawnPlugin]) return undefined;
+        const plugin = this.plugins[this.drawnPlugin];
+        return { plugin, name: this.drawnPlugin, label: plugin.label || this.drawnPlugin };
+      },
+      getPrefixes: () => this.getPrefixes(),
+      getFileName: () => this.config.getDownloadFileName?.(),
     });
-    this.downloadBtn.addEventListener("keydown", (event) => {
-      // needed for accessibility
-      if (event.code === "Space" || event.code === "Enter") {
-        if (hasClass(this.downloadBtn, "disabled")) return;
-        this.download();
-      }
-    });
-
-    this.headerEl.appendChild(this.downloadBtn);
+    this.headerEl.appendChild(this.downloadMenu.el);
   }
   private dataElement!: HTMLDivElement;
   private drawResponseInfo() {
@@ -637,20 +629,7 @@ export class Yasr extends EventEmitter {
     }
   }
   updateExportHeaders() {
-    if (this.downloadBtn && this.drawnPlugin) {
-      this.downloadBtn.title = "";
-      const plugin = this.plugins[this.drawnPlugin];
-      if (plugin && plugin.download) {
-        const downloadInfo = plugin.download(this.config.getDownloadFileName?.());
-        removeClass(this.downloadBtn, "disabled");
-        if (downloadInfo) {
-          if (downloadInfo.title) this.downloadBtn.title = downloadInfo.title;
-          return;
-        }
-      }
-      this.downloadBtn.title = "Download not supported";
-      addClass(this.downloadBtn, "disabled");
-    }
+    if (this.downloadMenu && this.drawnPlugin) this.downloadMenu.update();
   }
 
   private drawFullscreenButton() {
@@ -729,25 +708,14 @@ export class Yasr extends EventEmitter {
     this.documentationLink.rel = "noopener noreferrer";
     this.headerEl.appendChild(this.documentationLink); // We can do this as long as the help-element is the last item in the row
   }
-  download() {
-    if (!this.drawnPlugin) return;
-    const currentPlugin = this.plugins[this.drawnPlugin];
-    if (currentPlugin && currentPlugin.download) {
-      const downloadInfo = currentPlugin.download(this.config.getDownloadFileName?.());
-      if (!downloadInfo) return;
-      const data = downloadInfo.getData();
-      let downloadUrl: string;
-      if (data.startsWith("data:")) {
-        downloadUrl = data;
-      } else {
-        const blob = new Blob([data], { type: downloadInfo.contentType ?? "text/plain" });
-        downloadUrl = window.URL.createObjectURL(blob);
-      }
-      const mockLink = document.createElement("a");
-      mockLink.href = downloadUrl;
-      mockLink.download = downloadInfo.filename;
-      mockLink.click();
-    }
+  /**
+   * Download the result the way the Download button does: for a graph result in the remembered format, otherwise
+   * with the drawn plugin's download. Pass a format to choose it, e.g. `"jsonld"` or `"original"`.
+   */
+  download(format?: DownloadChoice) {
+    if (!this.drawnPlugin || !this.downloadMenu) return;
+    if (format) this.downloadMenu.download(format, false);
+    else this.downloadMenu.downloadDefault();
   }
 
   /** The browser storage is full: keep working without persisting, rather than deleting what was saved */

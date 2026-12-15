@@ -118,6 +118,169 @@
     padding: 0 8px;
   }
 
+  // Download button + format menu
+  .yasr_downloadGroup {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+
+    .yasr_downloadIcon:has(+ .yasr_downloadMenuBtn:not([hidden])) {
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+      padding-right: 4px;
+    }
+  }
+
+  .yasr_downloadMenuBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 28px;
+    width: 20px;
+    min-width: 20px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0 var(--yasr-ui-radius-button) var(--yasr-ui-radius-button) 0;
+    background: transparent;
+    color: var(--yasr-ui-ink-muted);
+    cursor: pointer;
+
+    &[hidden] {
+      display: none;
+    }
+
+    &:hover,
+    &[aria-expanded="true"] {
+      background: var(--yasr-ui-sunken);
+      color: var(--yasr-ui-ink);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--yasr-ui-focus);
+      outline-offset: 1px;
+    }
+  }
+
+  .yasr_downloadMenu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 20;
+    min-width: 260px;
+    padding: 4px;
+    border: 1px solid var(--yasr-ui-line);
+    border-radius: var(--yasr-ui-radius-md);
+    background: var(--yasr-ui-raised);
+    box-shadow: var(--yasr-ui-shadow-raised);
+    color: var(--yasr-ui-ink);
+    font-family: var(--yasr-ui-font);
+    font-size: 13px;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  .yasr_downloadMenu_heading {
+    padding: 6px 8px 4px;
+    color: var(--yasr-ui-ink-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .yasr_downloadMenu_row {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+  }
+
+  .yasr_downloadMenu_item,
+  .yasr_downloadMenu_copy {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    border: none;
+    border-radius: var(--yasr-ui-radius-sm);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--yasr-ui-sunken);
+      outline: none;
+    }
+
+    &:focus-visible {
+      box-shadow: inset 0 0 0 2px var(--yasr-ui-focus);
+    }
+  }
+
+  .yasr_downloadMenu_item {
+    flex: 1;
+    gap: 6px;
+    min-height: 30px;
+    padding: 0 8px 0 4px;
+    text-align: left;
+  }
+
+  .yasr_downloadMenu_check {
+    display: inline-flex;
+    width: 16px;
+    flex-shrink: 0;
+    color: var(--yasr-ui-brand-strong);
+  }
+
+  .yasr_downloadMenu_label {
+    white-space: nowrap;
+  }
+
+  .yasr_downloadMenu_note {
+    color: var(--yasr-ui-ink-muted);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .yasr_downloadMenu_hint {
+    margin-left: auto;
+    padding-left: 12px;
+    color: var(--yasr-ui-ink-muted);
+    font-family: var(--yasr-ui-mono);
+    font-size: 11px;
+  }
+
+  .yasr_downloadMenu_copy {
+    justify-content: center;
+    width: 30px;
+    flex-shrink: 0;
+    color: var(--yasr-ui-ink-muted);
+
+    &:hover,
+    &:focus-visible {
+      color: var(--yasr-ui-ink);
+    }
+  }
+
+  .yasr_downloadMenu_status {
+    padding: 6px 8px 4px;
+    color: var(--yasr-ui-ink-muted);
+    font-size: 12px;
+    max-width: 320px;
+
+    &[hidden] {
+      display: none;
+    }
+
+    &.error {
+      color: var(--yasr-ui-danger);
+    }
+  }
+
   @media (max-width: 768px) {
     .yasr_btnGroup .yasr_btn {
       padding: 0 10px;
