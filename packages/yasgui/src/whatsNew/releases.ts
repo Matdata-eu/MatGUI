@@ -25,6 +25,24 @@ const f = (text: string): ReleaseChange => ({ kind: "fixed", text });
 
 export const releases: Release[] = [
   {
+    version: "6.18.0",
+    date: "2026-12-15",
+    summary: "Download graph results as Turtle, N-Triples, TriG, N-Quads, JSON-LD or RDF/XML.",
+    changes: [
+      n(
+        "Results: for CONSTRUCT and DESCRIBE, the arrow next to Download opens a menu of RDF formats (Turtle, N-Triples, TriG, N-Quads, JSON-LD, RDF/XML), converted in your browser",
+      ),
+      n("Results: copy the result to the clipboard in any of these formats from the same menu"),
+      n("Graph: the graph view can now be downloaded too"),
+      n(
+        "Results: answers in RDF/XML, JSON-LD and RDF/JSON are shown in the Table, Graph and Response views (pick them under Settings, Requests, graph format)",
+      ),
+      i("Results: Download remembers the format you last picked for graph results"),
+      i('Settings: the graph format list adds JSON-LD, and "JSON" is now called RDF/JSON'),
+      f("Results: RDF/XML answers to CONSTRUCT queries no longer give an error"),
+    ],
+  },
+  {
     version: "6.17.0",
     date: "2026-12-08",
     summary: "The endpoint panel finds VoID statistics in the service description.",
