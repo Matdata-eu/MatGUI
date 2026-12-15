@@ -1,5 +1,6 @@
 import SparqlJsonParser from "./json";
-import TurtleParser, { getTurtleAsStatements } from "./turtleFamily";
+import TurtleParser, { getTurtleAsStatements, quadsToSparqlResults } from "./turtleFamily";
+import { parseRdfSyntax, rdfSyntaxOf } from "./rdfSyntaxes";
 import SparqlXmlParser from "./xml";
 import SparqlCsvParser from "./csv";
 import SparqlTsvParser from "./tsv";
@@ -175,6 +176,16 @@ class Parser {
     if (contentType) {
       const data = cloneDeep(this.getData());
       try {
+        // Graph results in RDF/XML, JSON-LD or RDF/JSON: parse them into triples, before the SPARQL result checks
+        const rdfSyntax = rdfSyntaxOf(contentType);
+        if (rdfSyntax) {
+          const parsed = parseRdfSyntax(data, rdfSyntax);
+          this.statements = parsed.quads;
+          this.statementPrefixes = parsed.prefixes;
+          this.json = quadsToSparqlResults(parsed.quads);
+          this.type = rdfSyntax === "rdfxml" ? "xml" : "json";
+          return true;
+        }
         if (contentType.indexOf("json") > -1) {
           if (contentType.indexOf("sparql-results+json") >= 0) {
             this.json = SparqlJsonParser(data, applyMustacheToLiterals);
@@ -253,7 +264,8 @@ class Parser {
   private statements: false | N3.Quad[] | undefined;
   private statementPrefixes: { [label: string]: string } = {};
   public getStatements() {
-    if (!this.statements && this.getType() === "ttl") {
+    this.getType(); // parses the response; RDF/XML, JSON-LD and RDF/JSON fill the statements there
+    if (!this.statements && this.type === "ttl") {
       this.statementPrefixes = {};
       this.statements = getTurtleAsStatements(this.getData(), this.statementPrefixes);
     }

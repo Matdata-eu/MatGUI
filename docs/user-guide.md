@@ -1793,6 +1793,8 @@ For a CONSTRUCT or DESCRIBE query (a graph result), the arrow next to **Download
 - Turtle, TriG and JSON-LD use the prefixes of the endpoint's response, of your query and a few common ones (`rdf`, `rdfs`, `xsd`, `owl`), but only those the result actually uses.
 - RDF/XML can't write a property whose IRI ends in a digit or a `/` (for example `http://example.org/123`). MatGUI tells you which property is the problem; choose another format for such results.
 
+MatGUI asks endpoints for Turtle by default. You can pick another graph format under **Settings → Requests** (Turtle, JSON-LD, RDF/XML, RDF/JSON, TriG, N-Triples or N-Quads). Results in all of these are shown in the Table, Graph and Response views and can be downloaded in any format above. JSON-LD that points to a remote context (for example `"@context": "https://schema.org/"`) can't be read, since MatGUI doesn't fetch contexts; ask for Turtle instead.
+
 ### Table Plugin
 
 Displays SELECT query results in an interactive, high-performance table with advanced features.

@@ -33,7 +33,11 @@ function n3TermToSparqlBinding(term: N3.Term): Parser.BindingValue {
   };
 }
 export default function (queryResponse: any): Parser.SparqlResults {
-  const statements = getTurtleAsStatements(queryResponse);
+  return quadsToSparqlResults(getTurtleAsStatements(queryResponse));
+}
+
+/** Triples as SPARQL results with the variables subject, predicate and object */
+export function quadsToSparqlResults(statements: N3.Quad[]): Parser.SparqlResults {
   const vars = ["subject", "predicate", "object"];
   const bindings = statements.map((statement) => {
     const binding: Parser.Binding = {

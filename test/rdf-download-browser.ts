@@ -115,4 +115,33 @@ describe("Downloading graph results in other RDF formats", function () {
     );
     expect(await page.$eval(".yasr_downloadMenuBtn", (el) => (el as HTMLElement).hidden)).to.equal(true);
   });
+
+  it("shows RDF/XML and JSON-LD responses as triples and converts them", async function () {
+    const xml = `<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:ex="http://example.org/">
+  <rdf:Description rdf:about="http://example.org/a"><ex:name xml:lang="en">A</ex:name><ex:link rdf:resource="http://example.org/b"/></rdf:Description>
+</rdf:RDF>`;
+    await setResponse(xml, "application/rdf+xml");
+    const bindings = await page.evaluate(() => (window as any).yasgui.getTab().getYasr().results.getBindings().length);
+    expect(bindings).to.equal(2);
+    expect(await page.$eval(".yasr_downloadMenuBtn", (el) => (el as HTMLElement).hidden)).to.equal(false);
+    await page.click(".yasr_downloadMenuBtn");
+    await page.click('.yasr_downloadMenu_item[data-choice="turtle"]');
+    const saved = await lastSaved();
+    expect(saved.text).to.contain("@prefix ex: <http://example.org/>");
+    expect(saved.text).to.contain('ex:name "A"@en');
+
+    await setResponse(
+      JSON.stringify({ "@context": { ex: "http://example.org/" }, "@id": "ex:a", "ex:p": [1, "x"] }),
+      "application/ld+json",
+    );
+    const count = await page.evaluate(() => (window as any).yasgui.getTab().getYasr().results.getBindings().length);
+    expect(count).to.equal(2);
+  });
+
+  it("explains a JSON-LD response with a remote context", async function () {
+    await setResponse(JSON.stringify({ "@context": "https://schema.org/", name: "x" }), "application/ld+json");
+    const error = await page.evaluate(() => (window as any).yasgui.getTab().getYasr().results.getError()?.text);
+    expect(error).to.contain("remote context");
+  });
 });
