@@ -76,7 +76,15 @@ export function writeJsonLd(quads: readonly N3.Quad[], prefixes: PrefixMap): str
   }
 
   const document: { [key: string]: unknown } = {};
-  if (contextEntries.length) document["@context"] = context;
+  if (contextEntries.length) {
+    // JSON-LD 1.1 only uses a plain term as a prefix when its IRI ends in a gen-delim (`/`, `#`, `:`, ...). Other
+    // namespaces (e.g. OBO's `.../GO_`) must say so explicitly, or `GO:0008150` would be read as an IRI itself.
+    const jsonLdContext: { [label: string]: unknown } = {};
+    for (const [label, namespace] of Object.entries(context)) {
+      jsonLdContext[label] = /[:/?#[\]@]$/.test(namespace) ? namespace : { "@id": namespace, "@prefix": true };
+    }
+    document["@context"] = jsonLdContext;
+  }
   document["@graph"] = graph;
   return JSON.stringify(document, null, 2) + "\n";
 }

@@ -92,6 +92,23 @@ describe("Yasr RDF export", () => {
     });
   }
 
+  it("writes JSON-LD that keeps namespaces not ending in / or # (e.g. OBO's GO_)", async () => {
+    const turtle = `
+      @prefix GO: <http://purl.obolibrary.org/obo/GO_> .
+      @prefix q: <http://example.org/q?id=> .
+      @prefix ex: <${EX}> .
+      GO:0008150 a GO:0000001 ; ex:see q:5 ; GO:part "x"^^GO:dt .`;
+    const prefixes: { [label: string]: string } = {};
+    const quads = getTurtleAsStatements(turtle, prefixes);
+    const jsonld = serializeRdf(quads, "jsonld", prefixes);
+    expect(JSON.parse(jsonld)["@context"].GO).to.deep.equal({
+      "@id": "http://purl.obolibrary.org/obo/GO_",
+      "@prefix": true,
+    });
+    expect(JSON.parse(jsonld)["@context"].ex).to.equal(EX);
+    expect(canonical(await parseBack(jsonld, "jsonld"))).to.deep.equal(canonical(quads));
+  });
+
   it("only writes the prefixes that are used", () => {
     const turtle = serializeRdf(quads, "turtle", PREFIXES);
     expect(turtle).to.contain("@prefix ex: <http://example.org/>");
