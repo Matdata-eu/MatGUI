@@ -52,9 +52,14 @@ export default function (queryResponse: any): Parser.SparqlResults {
     },
   };
 }
-export function getTurtleAsStatements(queryResponse: any): N3.Quad[] {
+/**
+ * Parse a Turtle-family response. When `prefixes` is given, the prefixes the response declares are added to it.
+ */
+export function getTurtleAsStatements(queryResponse: any, prefixes?: { [label: string]: string }): N3.Quad[] {
   const parser = new N3.Parser();
   // When no the response has no body use an empty string
-  const parsed = parser.parse(queryResponse || "");
+  const parsed = parser.parse(queryResponse || "", null, (label, namespace) => {
+    if (prefixes && !(label in prefixes)) prefixes[label] = namespace.value;
+  });
   return parsed;
 }

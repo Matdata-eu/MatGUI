@@ -64,6 +64,7 @@
   - [Query History and Persistence](#query-history-and-persistence)
   - [Share Queries](#share-queries)
 - [Plugins](#plugins)
+  - [Downloading results](#downloading-results)
   - [Table Plugin](#table-plugin)
   - [Boolean Plugin](#boolean-plugin)
   - [Response Plugin](#response-plugin)
@@ -339,7 +340,7 @@ The results viewer displays query results in various formats.
 **Features:**
 
 - Multiple visualization plugins (table, graph, map, etc.)
-- Export results to different formats
+- Export results to different formats (graph results as Turtle, N-Triples, TriG, N-Quads, JSON-LD or RDF/XML, see [Downloading results](#downloading-results))
 - Pagination for large result sets
 - Sortable and filterable tables
 - Raw response viewer
@@ -1769,6 +1770,28 @@ wget 'https://example.com/sparql' \
 ## Plugins
 
 YASR (Results Viewer) uses plugins to visualize query results in different formats. The appropriate plugin is automatically selected based on your query type and results.
+
+### Downloading results
+
+**Download** in the results header saves the result. For a SELECT or ASK query it saves what the active view offers, such as CSV from the Table view.
+
+For a CONSTRUCT or DESCRIBE query (a graph result), the arrow next to **Download** opens a menu of formats. MatGUI converts the result in your browser, so this works whatever format the endpoint sent and needs no second request:
+
+| Format | Extension | Notes |
+|---|---|---|
+| Original response | as sent | Exactly what the endpoint returned |
+| Turtle | `.ttl` | Merges named graphs |
+| N-Triples | `.nt` | Merges named graphs |
+| TriG | `.trig` | Keeps named graphs |
+| N-Quads | `.nq` | Keeps named graphs |
+| JSON-LD | `.jsonld` | Keeps named graphs; prefixes become the `@context` |
+| RDF/XML | `.rdf` | Merges named graphs |
+| The active view's own download | e.g. `.csv` | For example CSV from the Table view |
+
+- The copy button at the end of each row copies the result in that format to the clipboard instead (up to about 10 MB).
+- **Download** remembers the format you last picked from the menu (marked with a check) and uses it for the next graph result, in any view.
+- Turtle, TriG and JSON-LD use the prefixes of the endpoint's response, of your query and a few common ones (`rdf`, `rdfs`, `xsd`, `owl`), but only those the result actually uses.
+- RDF/XML can't write a property whose IRI ends in a digit or a `/` (for example `http://example.org/123`). MatGUI tells you which property is the problem; choose another format for such results.
 
 ### Table Plugin
 

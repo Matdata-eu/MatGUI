@@ -251,12 +251,19 @@ class Parser {
     else return null;
   }
   private statements: false | N3.Quad[] | undefined;
+  private statementPrefixes: { [label: string]: string } = {};
   public getStatements() {
-    if (!this.statements && this.type === "ttl") {
-      this.statements = getTurtleAsStatements(this.getData());
+    if (!this.statements && this.getType() === "ttl") {
+      this.statementPrefixes = {};
+      this.statements = getTurtleAsStatements(this.getData(), this.statementPrefixes);
     }
     if (this.statements) return this.statements;
     return null;
+  }
+  /** The prefixes an RDF response declared (e.g. `@prefix` lines in Turtle), once [[getStatements]] parsed it */
+  public getResponsePrefixes(): { [label: string]: string } {
+    this.getStatements();
+    return { ...this.statementPrefixes };
   }
   getOriginalResponseAsString(): string {
     const data = this.getData();
