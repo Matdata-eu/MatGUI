@@ -1838,7 +1838,7 @@ Displays SELECT query results in an interactive, high-performance table with adv
 - **Copy as CSV**: Copy entire table as comma-separated values with visual confirmation
 - **Copy as TSV**: Copy entire table as tab-delimited values with visual confirmation
 - **Download CSV**: Access via YASR's download button for CSV file export
-- **URI Context Menu**: Right-click any URI to open, describe in a modal, or describe as a new query
+- **URI Context Menu**: Right-click any URI to open it, copy the full URI to the clipboard, describe it in a modal, or describe it as a new query
 
 **Best For:**
 
