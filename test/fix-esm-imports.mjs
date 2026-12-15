@@ -6,6 +6,7 @@ const srcDir = path.join(repoRoot, "build", "test", "packages", "yasgui", "src")
 const targetDirs = [
   ...["queryManagement", "ai", "sparqlAnything"].map((dir) => path.join(srcDir, dir)),
   path.join(repoRoot, "build", "test", "packages", "yasr", "src", "rdfExport"),
+  path.join(repoRoot, "build", "test", "packages", "yasr", "src", "parsers"),
 ];
 
 async function exists(p) {

@@ -21,8 +21,9 @@ const AcceptOptionsMap: { key: string; value: string }[] = [
 ];
 const AcceptHeaderGraphMap: { key: string; value: string }[] = [
   { key: "Turtle", value: "text/turtle,*/*;q=0.9" },
-  { key: "JSON", value: "application/rdf+json,*/*;q=0.9" },
+  { key: "JSON-LD", value: "application/ld+json,*/*;q=0.9" },
   { key: "RDF/XML", value: "application/rdf+xml,*/*;q=0.9" },
+  { key: "RDF/JSON", value: "application/rdf+json,*/*;q=0.9" },
   { key: "TriG", value: "application/trig,*/*;q=0.9" },
   { key: "N-Triples", value: "application/n-triples,*/*;q=0.9" },
   { key: "N-Quads", value: "application/n-quads,*/*;q=0.9" },
