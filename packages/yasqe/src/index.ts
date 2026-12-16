@@ -2,7 +2,12 @@ import "./scss/yasqe.scss";
 import "./scss/buttons.scss";
 import "./scss/codemirrorMods.scss";
 import "leaflet/dist/leaflet.css";
-import { findFirstPrefixLine as findFirstPrefixLineInDoc, foldAt, unfoldAt } from "./editor/folding";
+import {
+  findFirstPrefixLine as findFirstPrefixLineInDoc,
+  foldAt,
+  isBlockFoldedAt,
+  unfoldBlockAt,
+} from "./editor/folding";
 import { getPrefixesFromQuery, addPrefixes, removePrefixes, Prefixes } from "./prefixUtils";
 import { getPreviousNonWsToken, getNextNonWsToken, getCompleteToken } from "./tokenUtils";
 import { Storage as YStorage } from "@matdata/yasgui-utils";
@@ -1580,6 +1585,8 @@ export class Yasqe extends EditorFacade {
       );
       // If formatting fails, fall back to the built-in autoformat
       this.autoformat();
+      // That rewrites the whole query, which drops the fold of the prefixes
+      this.collapsePrefixes(true);
     }
   }
 
@@ -1973,10 +1980,19 @@ export class Yasqe extends EditorFacade {
     if (firstPrefixLine === undefined) return; //nothing to collapse
     const offset = this.view.state.doc.line(firstPrefixLine + 1).from;
     if (collapse) {
+      // A fold further down the block (e.g. after a prefix was added above it) is replaced by one over the whole block
+      unfoldBlockAt(this.view, offset);
       foldAt(this.view, offset);
     } else {
-      unfoldAt(this.view, offset);
+      unfoldBlockAt(this.view, offset);
     }
+  }
+
+  /** Whether the block of PREFIX declarations is (partly) folded */
+  public prefixesCollapsed(): boolean {
+    const firstPrefixLine = findFirstPrefixLineInDoc(this.runner, this.view.state.doc);
+    if (firstPrefixLine === undefined) return false;
+    return isBlockFoldedAt(this.view, this.view.state.doc.line(firstPrefixLine + 1).from);
   }
 
   public getPrefixesFromQuery(): Prefixes {

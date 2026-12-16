@@ -1,6 +1,8 @@
 import { default as Yasqe, Token } from "./";
 export type Prefixes = { [prefixLabel: string]: string };
 export function addPrefixes(yasqe: Yasqe, prefixes: string | Prefixes) {
+  // Keep the prefixes folded when they were
+  const collapsed = yasqe.prefixesCollapsed();
   var existingPrefixes = yasqe.getPrefixesFromQuery();
   //for backwards compatability, we stil support prefixes value as string (e.g. 'rdf: <http://fbfgfgf>'
   if (typeof prefixes == "string") {
@@ -10,16 +12,17 @@ export function addPrefixes(yasqe: Yasqe, prefixes: string | Prefixes) {
       if (!(pref in existingPrefixes)) addPrefixAsString(yasqe, pref + ": <" + prefixes[pref] + ">");
     }
   }
-  yasqe.collapsePrefixes(false);
+  yasqe.collapsePrefixes(collapsed);
 }
 
 export function addPrefixAsString(yasqe: Yasqe, prefixString: string) {
+  const collapsed = yasqe.prefixesCollapsed();
   yasqe.getDoc().replaceRange("PREFIX " + prefixString + "\n", {
     line: getFirstLineAfterLeadingComments(yasqe),
     ch: 0,
   });
 
-  yasqe.collapsePrefixes(false);
+  yasqe.collapsePrefixes(collapsed);
 }
 /**
  * The first line below the comment lines the query starts with, so that added prefixes
@@ -33,6 +36,7 @@ export function getFirstLineAfterLeadingComments(yasqe: Yasqe): number {
   return line > doc.lastLine() ? 0 : line;
 }
 export function removePrefixes(yasqe: Yasqe, prefixes: Prefixes) {
+  const collapsed = yasqe.prefixesCollapsed();
   var escapeRegex = function (string: string) {
     //taken from http://stackoverflow.com/questions/3561493/is-there-a-regexp-escape-function-in-javascript/3561711#3561711
     return string.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&");
@@ -47,7 +51,7 @@ export function removePrefixes(yasqe: Yasqe, prefixes: Prefixes) {
         ),
     );
   }
-  yasqe.collapsePrefixes(false);
+  yasqe.collapsePrefixes(collapsed);
 }
 
 /**

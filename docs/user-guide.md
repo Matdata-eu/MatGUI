@@ -759,6 +759,8 @@ PREFIX foaf: <  # Auto-suggests http://xmlns.com/foaf/0.1/
 
 MatGUI ships the prefix.cc list, so this works offline too. A few prefixes are always in it, with these namespaces, whatever prefix.cc says: `era:` (ERA ontology), `railml:` (railML 3), `rtm:` (RailTopoModel) and the three [SPARQL Anything](https://sparql-anything.cc) namespaces `xyz:` (`http://sparql.xyz/facade-x/data/`), `fx:` (`http://sparql.xyz/facade-x/ns/`) and `fxe:` (`http://sparql.xyz/facade-x/engine/`). Typing one of them in a query, such as `fxe:location`, adds its `PREFIX` declaration.
 
+The `PREFIX` declarations of a query are folded into one `PREFIX …` line when the query opens, after formatting and when a prefix is added while they are folded. Click the fold arrow next to that line, or the `…`, to show them.
+
 ### Endpoint Quick Switch
 
 Quick switch endpoints let you change the SPARQL endpoint of a tab with a single click. They are listed in the **Quick switch** group at the top of the endpoint dropdown (see [Endpoint Picker](#endpoint-picker)).

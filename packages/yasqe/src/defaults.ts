@@ -22,7 +22,7 @@ SELECT * WHERE {
     lineNumbers: true,
     lineWrapping: true,
     foldGutter: true, // Folding of braces and prefix blocks is handled by the built-in SPARQL fold service
-    collapsePrefixesOnLoad: false,
+    collapsePrefixesOnLoad: true,
     gutters: ["gutterErrorBar", "gutterConstructWarning"],
     matchBrackets: true,
     fixedGutter: true,

@@ -223,3 +223,28 @@ export function unfoldAt(view: EditorView, pos: number) {
   });
   if (effects.length) view.dispatch({ effects });
 }
+
+/**
+ * Folds that start in the block foldable at the given position. Besides a fold on the position's own
+ * line this finds a fold further down the block, e.g. after a line was inserted above a folded block.
+ */
+function foldsInBlockAt(view: EditorView, pos: number) {
+  const line = view.state.doc.lineAt(pos);
+  const end = foldable(view.state, line.from, line.to)?.to ?? line.to;
+  const folds: { from: number; to: number }[] = [];
+  foldedRanges(view.state).between(line.from, end, (from, to) => {
+    if (from >= line.from && from <= end) folds.push({ from, to });
+  });
+  return folds;
+}
+
+/** Whether (part of) the block foldable at the given position is folded */
+export function isBlockFoldedAt(view: EditorView, pos: number) {
+  return foldsInBlockAt(view, pos).length > 0;
+}
+
+/** Unfold every fold that starts in the block foldable at the given position (no-op if not folded) */
+export function unfoldBlockAt(view: EditorView, pos: number) {
+  const effects = foldsInBlockAt(view, pos).map((range) => unfoldEffect.of(range));
+  if (effects.length) view.dispatch({ effects });
+}
