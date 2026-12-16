@@ -606,6 +606,8 @@ export class Tab extends EventEmitter {
       throw new Error("Cannot set value for uninitialized editor");
     }
     this.yasqe.setValue(query);
+    // A query opened from a workspace, the history, etc. starts with its prefixes folded, like on load
+    if (this.yasqe.config.collapsePrefixesOnLoad) this.yasqe.collapsePrefixes(true);
     this.persistentJson.yasqe.value = query;
     this.emit("change", this, this.persistentJson);
     return this;
