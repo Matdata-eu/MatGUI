@@ -1,5 +1,6 @@
 import Parser from "./";
 import { unescape, isEmpty } from "lodash-es";
+import { flattenTripleTerms } from "./tripleTerm";
 function parseHead(node: ChildNode): Parser.SparqlResults["head"] {
   const head: Parser.SparqlResults["head"] = {
     vars: [],
@@ -15,6 +16,36 @@ function parseHead(node: ChildNode): Parser.SparqlResults["head"] {
 }
 
 const allowedBindingValueTypes: Array<Parser.BindingValue["type"]> = ["uri", "literal", "bnode", "typed-literal"];
+
+function childElements(node: Element): Element[] {
+  return Array.from(node.childNodes).filter((child) => child.nodeType === 1) as Element[];
+}
+
+/** One term of a result; an RDF 1.2 triple term (`<triple>`) is shown as its text, see flattenTripleTerms */
+function parseTerm(node: Element, flatten = true): Parser.BindingValue | undefined {
+  if (node.nodeName === "triple") {
+    const parts: { [role: string]: Parser.BindingValue | undefined } = {};
+    for (const part of childElements(node)) {
+      const term = childElements(part)[0];
+      if (term) parts[part.nodeName] = parseTerm(term, false);
+    }
+    const triple = {
+      type: "triple",
+      value: { subject: parts.subject, predicate: parts.predicate, object: parts.object },
+    };
+    return flatten ? flattenTripleTerms({ t: triple as any }).t : (triple as any);
+  }
+  if (allowedBindingValueTypes.indexOf(node.nodeName as any) < 0) return undefined;
+  const value: Parser.BindingValue = {
+    type: node.nodeName as Parser.BindingValue["type"],
+    value: unescape(node.innerHTML ?? node.textContent ?? ""),
+  };
+  const dataType = node.getAttribute("datatype");
+  if (dataType) value.datatype = dataType;
+  const lang = node.getAttribute("xml:lang");
+  if (lang) value["xml:lang"] = lang;
+  return value;
+}
 function parseResults(node: ChildNode, postProcessBinding: Parser.PostProcessBinding): Parser.SparqlResults["results"] {
   const results: Parser.SparqlResults["results"] = {
     bindings: [],
@@ -32,21 +63,14 @@ function parseResults(node: ChildNode, postProcessBinding: Parser.PostProcessBin
           for (let bindingInfIt = 0; bindingInfIt < bindingNode.childNodes.length; bindingInfIt++) {
             const bindingInf = bindingNode.childNodes[bindingInfIt] as Element;
             if (bindingInf.nodeName === "#text") continue;
-            if (allowedBindingValueTypes.indexOf(bindingInf.nodeName as any) < 0) continue;
-            const bindingValue: Parser.BindingValue = {
-              type: bindingInf.nodeName as Parser.BindingValue["type"],
-              value: unescape(bindingInf.innerHTML),
-            };
-            const dataType = bindingInf.getAttribute("datatype");
-            if (dataType) bindingValue.datatype = dataType;
+            const bindingValue = parseTerm(bindingInf);
+            if (!bindingValue) continue;
             binding[varName] = bindingValue;
           }
         }
       }
     }
 
-    if (!isEmpty) {
-    }
     if (!isEmpty(binding)) results.bindings.push(postProcessBinding(binding));
   }
   return results;
