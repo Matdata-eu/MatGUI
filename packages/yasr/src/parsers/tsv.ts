@@ -1,5 +1,6 @@
 import Parser from "./";
 import { flattenTripleTerms } from "./tripleTerm";
+import { isAskHeader } from "./csv";
 
 const XSD = "http://www.w3.org/2001/XMLSchema#";
 
@@ -88,7 +89,7 @@ export default function (tsvString: string): Parser.SparqlResults {
   if (rows.length === 0 && /^(true|false)$/i.test(headersString.trim())) {
     return { head: {} as any, boolean: headersString.trim().toLowerCase() === "true" };
   }
-  if (rows.length === 1 && !headersString.includes("\t") && /ask|bool/i.test(headersString)) {
+  if (rows.length === 1 && !headersString.includes("\t") && isAskHeader(headersString)) {
     const value = rows[0]
       .replace(/^"|"(\^\^.*)?$/g, "")
       .trim()

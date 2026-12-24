@@ -45,6 +45,13 @@ describe("SPARQL result parsers", () => {
       expect(SparqlTsvParser("true\n").boolean).to.equal(true);
       expect(SparqlTsvParser("?_askResult\nfalse\n").boolean).to.equal(false);
     });
+
+    it("does not read a one-row SELECT as an ASK answer", () => {
+      const counted = SparqlTsvParser("?tasks\n1\n");
+      expect(counted.boolean).to.equal(undefined);
+      expect(counted.results?.bindings).to.have.length(1);
+      expect(SparqlTsvParser("?bool\n1\n").boolean).to.equal(true);
+    });
   });
 
   describe("JSON", () => {
