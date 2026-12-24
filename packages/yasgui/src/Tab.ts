@@ -31,6 +31,14 @@ import { normalizeQueryFilename } from "./queryManagement/normalizeQueryFilename
 import { resolveEndpointUrl } from "./urlUtils";
 import InsertMenu, { SnippetLike } from "./InsertMenu";
 import { createIriHover } from "./IriHoverInfo";
+import {
+  CREDENTIAL_AUTH_KEYS,
+  ConfiguredCredentials,
+  addConfiguredCredentials,
+  credentialsApplyTo,
+  stripCopiedCredentials,
+  withoutConfiguredCredentials,
+} from "./configuredCredentials";
 import { icon, iconButton, runShortcutLabel, IconName } from "./icons";
 
 export interface PersistedJsonYasr extends YasrPersistentConfig {
@@ -105,6 +113,11 @@ export class Tab extends EventEmitter {
     super();
     if (!conf || conf.id === undefined) throw new Error("Expected a valid configuration to initialize tab with");
     this.yasgui = yasgui;
+    // Credentials of the configuration are added per request, for the configured endpoint only; older versions
+    // stored a copy of them with each tab
+    if (conf.requestConfig) {
+      conf.requestConfig = stripCopiedCredentials(conf.requestConfig, yasgui.config.requestConfig);
+    }
     this.persistentJson = conf;
     this.currentOrientation = this.yasgui.config.orientation || "vertical";
   }
@@ -1147,6 +1160,8 @@ export class Tab extends EventEmitter {
 
     if (this.persistentJson.requestConfig.endpoint !== endpoint) {
       this.persistentJson.requestConfig.endpoint = endpoint;
+      // Credentials set on the tab belong to the endpoint they were set for
+      for (const key of CREDENTIAL_AUTH_KEYS) delete (this.persistentJson.requestConfig as any)[key];
       this.emit("change", this, this.persistentJson);
 
       // Auto-track this endpoint in endpoint configs (if not already present)
@@ -1473,12 +1488,45 @@ export class Tab extends EventEmitter {
     for (key in this.yasgui.config.requestConfig) {
       //This config option should never be static or persisted anyway
       if (key === "adjustQueryBeforeRequest") continue;
+      // Credentials are added separately, for the configured endpoint only
+      if (key === "headers" || (CREDENTIAL_AUTH_KEYS as readonly string[]).includes(key)) continue;
       const val = this.yasgui.config.requestConfig[key];
       if (typeof val === "function") {
         (config[key] as any) = val(this.yasgui);
       }
     }
     return config;
+  }
+
+  /**
+   * Whether the credentials of the configuration (auth settings and headers in `requestConfig`) may be sent to
+   * the endpoint of this tab: the configured endpoint, or one listed in `credentialEndpoints`
+   */
+  public configuredCredentialsApply(): boolean {
+    const configured = this.yasgui.config.requestConfig;
+    let configuredEndpoint: unknown;
+    try {
+      configuredEndpoint = getAsValue(configured.endpoint, this.yasgui);
+    } catch {
+      configuredEndpoint = undefined;
+    }
+    return credentialsApplyTo(this.getEndpoint(), [
+      configuredEndpoint,
+      ...(this.yasgui.config.credentialEndpoints || []),
+    ]);
+  }
+
+  /** The credentials of the configuration, with functions evaluated */
+  private getConfiguredCredentials(): ConfiguredCredentials {
+    const configured = this.yasgui.config.requestConfig as any;
+    const result: ConfiguredCredentials = {};
+    for (const key of CREDENTIAL_AUTH_KEYS) {
+      const val = configured[key];
+      if (val !== undefined) result[key] = typeof val === "function" ? val(this.yasgui) : val;
+    }
+    const headers = typeof configured.headers === "function" ? configured.headers(this.yasgui) : configured.headers;
+    if (headers && typeof headers === "object") result.headers = headers;
+    return result;
   }
 
   private initYasqe() {
@@ -1543,6 +1591,14 @@ export class Tab extends EventEmitter {
           //The adjustQueryBeforeRequest is meant to be a function though, so let's copy that as is
           adjustQueryBeforeRequest: this.yasgui.config.requestConfig.adjustQueryBeforeRequest,
         };
+
+        // Credentials of the configuration go to the configured endpoint only
+        if (this.configuredCredentialsApply()) {
+          Object.assign(
+            processedReqConfig,
+            addConfiguredCredentials(processedReqConfig as any, this.getConfiguredCredentials()),
+          );
+        }
 
         // Inject authentication from endpoint-based storage
         // Only inject endpoint-based auth if the corresponding auth type is not already set
@@ -2143,7 +2199,8 @@ export class Tab extends EventEmitter {
           pluginsConfig: {},
         },
       },
-      requestConfig: yasgui ? yasgui.config.requestConfig : { ...Yasgui.defaults.requestConfig },
+      // Without credentials: those are added per request, for the configured endpoint only
+      requestConfig: withoutConfiguredCredentials(yasgui ? yasgui.config.requestConfig : Yasgui.defaults.requestConfig),
       id: getRandomId(),
       name: yasgui ? yasgui.createTabName() : Yasgui.defaults.tabName,
       ...(yasgui?.config.hideQuery ? { queryHidden: true } : {}),
