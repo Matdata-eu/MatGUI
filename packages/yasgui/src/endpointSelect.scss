@@ -139,6 +139,31 @@
     display: block;
   }
 
+  // Typed text that is not an endpoint
+  .endpointPicker.invalid,
+  .endpointPicker.invalid:focus-within {
+    box-shadow: inset 0 0 0 1px var(--yasgui-danger, #b42318);
+  }
+
+  .endpointDropdown__hint {
+    margin: 0 8px 6px;
+    padding: 8px 10px;
+    border-radius: var(--yasgui-radius-button, 8px);
+    background: color-mix(in srgb, var(--yasgui-danger, #b42318) 10%, transparent);
+    color: var(--yasgui-danger, #b42318);
+    font-size: 13px;
+    line-height: 1.4;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  // The hint already says why the typed text is not used
+  .endpointPicker.invalid .noResults {
+    display: none;
+  }
+
   .endpointDropdown__heading,
   .endpointQuickSwitch__heading {
     padding: 6px 16px 4px;
