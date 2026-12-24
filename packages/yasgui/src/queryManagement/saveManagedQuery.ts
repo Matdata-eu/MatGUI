@@ -1,7 +1,7 @@
 import type { WorkspaceBackend } from "./backends/WorkspaceBackend";
 import type { BackendType, ManagedTabMetadata } from "./types";
 import { queryRefFromId, versionRefFromTag } from "./queryRefs";
-import { asWorkspaceBackendError } from "./backends/errors";
+import { asWorkspaceBackendError, WorkspaceBackendError } from "./backends/errors";
 import { hashQueryText } from "./textHash";
 import { normalizeQueryFilename } from "./normalizeQueryFilename";
 
@@ -19,7 +19,15 @@ export interface SaveManagedQueryInput {
   /** Optional SPARQL query execution endpoint to store on the version (sparql backends only). */
   associatedEndpoint?: string;
   message?: string;
+  /** Version tag of `currentQueryId`; only used when the save goes to that same query. */
   expectedVersionTag?: string;
+  /**
+   * The query the tab was opened from or last saved to, in this workspace. Saving to it again writes a new
+   * version; saving to any other query that already exists fails with ALREADY_EXISTS unless `overwrite` is set.
+   */
+  currentQueryId?: string;
+  /** Replace an existing query with the same name (the user confirmed it). */
+  overwrite?: boolean;
 }
 
 export interface SaveManagedQueryResult {
@@ -79,25 +87,38 @@ export async function saveManagedQuery(input: SaveManagedQueryInput): Promise<Sa
   const resolvedQueryId = await (async () => {
     if (input.backendType !== "sparql") return queryId;
 
-    // Overwrite behavior: if a query with the same label already exists in this folder,
-    // write a new version to that managed query instead of creating a duplicate.
+    // If a query with the same label already exists in this folder, write a new version to that
+    // managed query instead of creating a duplicate (after the user confirmed it, see `overwrite`).
+    let existingId: string | undefined;
     try {
       const entries = await input.backend.listFolder(folderId || undefined);
-      const existing = entries.find(
+      existingId = entries.find(
         (e) => e.kind === "query" && e.label.trim().toLowerCase() === label.trim().toLowerCase(),
-      );
-      if (existing?.id) return existing.id;
+      )?.id;
     } catch {
       // If listing fails for any reason, fall back to creating a new managed query.
+    }
+    if (existingId) {
+      if (existingId !== input.currentQueryId && !input.overwrite) {
+        throw new WorkspaceBackendError("ALREADY_EXISTS", `A query named '${label}' already exists in this folder.`);
+      }
+      return existingId;
     }
 
     return mintSparqlManagedQueryIri(input.workspaceIri || "");
   })();
 
+  const isCurrentQuery = input.currentQueryId !== undefined && resolvedQueryId === input.currentQueryId;
+  // Without a currentQueryId the caller can't say which query the tag belongs to: keep the old behaviour.
+  const expectedVersionTag =
+    input.currentQueryId === undefined || isCurrentQuery ? input.expectedVersionTag : undefined;
+
   try {
     await input.backend.writeQuery(resolvedQueryId, input.queryText, {
       message: input.message,
-      expectedVersionTag: input.expectedVersionTag,
+      expectedVersionTag,
+      // Git: never replace another existing file without the user's confirmation.
+      createOnly: input.backendType === "git" && !isCurrentQuery && !input.overwrite,
       ...(input.backendType === "sparql"
         ? {
             label: label || undefined,

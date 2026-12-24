@@ -81,6 +81,11 @@ export interface WriteQueryOptions {
   folderId?: string;
   /** Optional associated endpoint for this saved version (e.g., SPARQL query execution endpoint). */
   associatedEndpoint?: string;
+  /**
+   * Only create the query: fail with an ALREADY_EXISTS error when the target already exists,
+   * instead of writing a new version over it (git workspaces).
+   */
+  createOnly?: boolean;
 }
 
 /** Git and web workspaces: the path of the query file (for a web workspace, relative to the manifest, or an absolute URL) */

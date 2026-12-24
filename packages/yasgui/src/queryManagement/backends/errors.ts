@@ -5,6 +5,8 @@ export type WorkspaceBackendErrorCode =
   | "NETWORK_ERROR"
   | "RATE_LIMITED"
   | "CONFLICT"
+  /** The target of a create-only write (new file, rename, move) already exists */
+  | "ALREADY_EXISTS"
   | "UNKNOWN";
 
 export class WorkspaceBackendError extends Error {

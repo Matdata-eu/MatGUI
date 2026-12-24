@@ -52,7 +52,27 @@ export default class GitWorkspaceBackend implements WorkspaceBackend {
 
   async writeQuery(_queryId: string, _queryText: string, _options?: WriteQueryOptions): Promise<void> {
     if (!this.client) throw this.missingClientError();
+    if (_options?.createOnly) await this.ensureDoesNotExist(_queryId);
     return this.client.writeQuery(this.config, _queryId, _queryText, _options);
+  }
+
+  /**
+   * Throws ALREADY_EXISTS when a file exists at the path. The provider clients update an existing file
+   * when they are given no version tag, so a new file, rename or move would otherwise overwrite it.
+   */
+  private async ensureDoesNotExist(queryId: string): Promise<void> {
+    if (!this.client) throw this.missingClientError();
+    try {
+      await this.client.readQuery(this.config, queryId);
+    } catch (e) {
+      if ((e as any)?.code === "NOT_FOUND") return;
+      throw e;
+    }
+    const filename = queryId.split("/").filter(Boolean).pop() || queryId;
+    throw new WorkspaceBackendError(
+      "ALREADY_EXISTS",
+      `A query file named '${filename}' already exists in this folder.`,
+    );
   }
 
   async listVersions(_queryId: string): Promise<VersionInfo[]> {
@@ -80,6 +100,7 @@ export default class GitWorkspaceBackend implements WorkspaceBackend {
     const newPath = folder ? `${folder}/${filename}` : filename;
     if (newPath === queryId) return queryId;
 
+    await this.ensureDoesNotExist(newPath);
     const read = await this.client.readQuery(this.config, queryId);
     await this.client.writeQuery(this.config, newPath, read.queryText, {
       message: `Move ${filename} to ${folder || "(root)"}`,
@@ -105,6 +126,7 @@ export default class GitWorkspaceBackend implements WorkspaceBackend {
 
     if (newPath === queryId) return;
 
+    await this.ensureDoesNotExist(newPath);
     const read = await this.client.readQuery(this.config, queryId);
 
     await this.client.writeQuery(this.config, newPath, read.queryText, {
