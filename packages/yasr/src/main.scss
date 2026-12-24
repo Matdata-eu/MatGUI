@@ -103,6 +103,13 @@
     }
   }
 
+  .yasr_noRows {
+    margin: 0;
+    padding: 2rem 1rem;
+    text-align: center;
+    color: var(--yasr-ui-ink-muted);
+  }
+
   .yasr_help_variable {
     background: #dff0ff;
     color: #428bca;

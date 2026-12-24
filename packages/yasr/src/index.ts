@@ -278,6 +278,9 @@ export class Yasr extends EventEmitter {
       pluginToDraw = this.getSelectedPluginName();
       // When present remove fallback box
       this.emptyFallbackElement();
+    } else if (this.hasNoRows()) {
+      this.drawNoRows(compatiblePlugins);
+      return;
     } else if (compatiblePlugins[0]) {
       if (this.drawnPlugin) {
         this.plugins[this.drawnPlugin].destroy?.();
@@ -294,7 +297,8 @@ export class Yasr extends EventEmitter {
       const initPromise = plugin.initialize ? plugin.initialize() : Promise.resolve();
       initPromise.then(
         async () => {
-          if (pluginToDraw) {
+          // `drawnPlugin` is unset when an answer without rows was drawn in the meantime
+          if (pluginToDraw && this.drawnPlugin) {
             // make sure to clear the object _here_
             // otherwise we run into race conditions when draw is executed
             // shortly after each other, and the plugin uses an initialize function
@@ -316,6 +320,27 @@ export class Yasr extends EventEmitter {
       this.updateExportHeaders();
       this.updatePluginSelectors(compatiblePlugins);
     }
+  }
+  /** Whether the query succeeded with an answer that holds no rows (or, for a graph, no triples) */
+  private hasNoRows(): boolean {
+    return !!this.results && !this.results.getError() && this.results.getBindings()?.length === 0;
+  }
+  /**
+   * Say that the answer has no rows, for a selected plugin that needs rows to draw (a map, a chart).
+   * That is not a failure of the plugin, so it stays selected and draws the next answer with rows.
+   */
+  private drawNoRows(compatiblePlugins: string[]) {
+    if (this.drawnPlugin) this.plugins[this.drawnPlugin].destroy?.();
+    this.drawnPlugin = undefined;
+    this.emptyFallbackElement();
+    this.emptyPluginToolbar();
+    while (this.pluginControls.firstChild) this.pluginControls.firstChild.remove();
+    const messageEl = document.createElement("p");
+    addClass(messageEl, "yasr_noRows");
+    messageEl.textContent = "No results returned by the query";
+    this.resultsEl.replaceChildren(messageEl);
+    this.downloadMenu?.update();
+    this.updatePluginSelectors(compatiblePlugins);
   }
   //just an alias for `draw`. That way, we've got a consistent api with yasqe
   public refresh() {
@@ -579,9 +604,11 @@ export class Yasr extends EventEmitter {
     this.downloadMenu = new DownloadMenu({
       getResults: () => this.results,
       getDrawnPlugin: () => {
-        if (!this.drawnPlugin || !this.plugins[this.drawnPlugin]) return undefined;
-        const plugin = this.plugins[this.drawnPlugin];
-        return { plugin, name: this.drawnPlugin, label: plugin.label || this.drawnPlugin };
+        // Without rows no plugin is drawn: offer the response as received
+        const name = this.drawnPlugin || (this.hasNoRows() ? "response" : undefined);
+        const plugin = name ? this.plugins[name] : undefined;
+        if (!name || !plugin) return undefined;
+        return { plugin, name, label: plugin.label || name };
       },
       getPrefixes: () => this.getPrefixes(),
       getFileName: () => this.config.getDownloadFileName?.(),
@@ -713,7 +740,7 @@ export class Yasr extends EventEmitter {
    * with the drawn plugin's download. Pass a format to choose it, e.g. `"jsonld"` or `"original"`.
    */
   download(format?: DownloadChoice) {
-    if (!this.drawnPlugin || !this.downloadMenu) return;
+    if ((!this.drawnPlugin && !this.hasNoRows()) || !this.downloadMenu) return;
     if (format) this.downloadMenu.download(format, false);
     else this.downloadMenu.downloadDefault();
   }
