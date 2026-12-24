@@ -363,6 +363,9 @@ SELECT * WHERE {
 
     it("Should not format a loaded query on run, so a saved query doesn't change", async function () {
       const unchanged = await page.evaluate(() => {
+        if (!window.yasqe.persistentConfig) {
+          window.yasqe.persistentConfig = { query: "", editorHeight: "300px" };
+        }
         window.yasqe.persistentConfig.autoformatOnQuery = true;
         window.yasqe.persistentConfig.formatterType = "sparql-formatter";
         const query = `SELECT * WHERE {?s ?p ?o} LIMIT 1`;
@@ -375,6 +378,9 @@ SELECT * WHERE {
 
     it("Should keep the cursor on the same spot when formatting on run", async function () {
       const result = await page.evaluate(() => {
+        if (!window.yasqe.persistentConfig) {
+          window.yasqe.persistentConfig = { query: "", editorHeight: "300px" };
+        }
         window.yasqe.persistentConfig.autoformatOnQuery = true;
         window.yasqe.persistentConfig.formatterType = "sparql-formatter";
         let query = "PREFIX ex: <http://ex.org/> SELECT * WHERE {";
@@ -404,6 +410,9 @@ SELECT * WHERE {
 
     it("Should leave a query with a syntax error alone on run, without selecting it", async function () {
       const result = await page.evaluate(() => {
+        if (!window.yasqe.persistentConfig) {
+          window.yasqe.persistentConfig = { query: "", editorHeight: "300px" };
+        }
         window.yasqe.persistentConfig.autoformatOnQuery = true;
         window.yasqe.persistentConfig.formatterType = "sparql-formatter";
         window.yasqe.setValue("");
