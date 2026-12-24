@@ -1821,7 +1821,7 @@ Displays SELECT query results in an interactive, high-performance table with adv
   - **Ellipsis Mode**: Truncate long cell content with "..." (hover for tooltip or click for modal)
   - **Fit Controls**: Fit table to data width or window width
 - **Smart Formatters**: Auto-render columns based on variable name suffixes — `stars` (star ratings), `percent` (progress bars), `image` (images), `color`/`colour` (color swatches), and `description` (wrapping text)
-- **Decimal Places**: Configure a fixed number of fraction digits for `xsd:float`, `xsd:double`, and `xsd:decimal` literals, or leave unset to show raw values
+- **Decimal Places**: Configure a fixed number of fraction digits for `xsd:float`, `xsd:double`, and `xsd:decimal` literals, or leave unset to show raw values. A number that would lose too much this way keeps three significant digits (`0.000123456` shows as `0.000123`, not `0.00`); the tooltip, copies and exports always have the full value
 - **Describe Resource**: Ctrl+click (or Cmd+click on macOS) any URI to run a background query for the triples where it is the **subject**, or Ctrl+Shift+click for the triples where it is the **object**, and view them in a modal. Right-click a URI for the same options, or to run them as a new query that replaces the editor query
 - **Describe Navigation**: Ctrl+click (or Ctrl+Shift+click) a URI inside the describe modal to hop to that resource. Use the ◀ / ▶ buttons in the modal header (or `Alt+←` / `Alt+→`) to step back and forward through the resources you visited, and ⏮ to return to the resource you started from
 
