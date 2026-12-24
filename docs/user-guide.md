@@ -1804,7 +1804,7 @@ Displays SELECT query results in an interactive, high-performance table with adv
 **Features:**
 
 - **Virtual Scrolling**: Efficiently handles 10,000+ rows without pagination
-- **Sortable Columns**: Click column headers to sort ascending/descending
+- **Sortable Columns**: Click column headers to sort ascending/descending; a third click returns to the order of the query. Numbers sort numerically, dates and times chronologically, other values as natural text (`item2` before `item10`)
 - **Column Resizing**: Drag column borders to resize
 - **Real-time Search**: Filter rows by text with highlighting
 - **Cell Selection**: Select individual cells or ranges with Shift+Click, copy with Ctrl+C
@@ -1818,7 +1818,7 @@ Displays SELECT query results in an interactive, high-performance table with adv
   - **Datatypes**: Show/hide datatype annotations on literals (e.g., `"42"^^xsd:integer`)
   - **Ellipsis Mode**: Truncate long cell content with "..." (hover for tooltip or click for modal)
   - **Fit Controls**: Fit table to data width or window width
-- **Smart Formatters**: Auto-render columns based on variable name suffixes — `stars` (star ratings), `percent` (progress bars), `image` (images), `color`/`colour` (color swatches), and `description` (wrapping text)
+- **Smart Formatters**: Auto-render columns based on variable name suffixes — `stars` (star ratings, for values from 0 to 5), `percent` (progress bars that show the real value; only the bar is limited to 0-100), `image` (images), `color`/`colour` (color swatches), and `description` (wrapping text)
 - **Decimal Places**: Configure a fixed number of fraction digits for `xsd:float`, `xsd:double`, and `xsd:decimal` literals, or leave unset to show raw values
 - **Describe Resource**: Ctrl+click (or Cmd+click on macOS) any URI to run a background query for the triples where it is the **subject**, or Ctrl+Shift+click for the triples where it is the **object**, and view them in a modal. Right-click a URI for the same options, or to run them as a new query that replaces the editor query
 - **Describe Navigation**: Ctrl+click (or Ctrl+Shift+click) a URI inside the describe modal to hop to that resource. Use the ◀ / ▶ buttons in the modal header (or `Alt+←` / `Alt+→`) to step back and forward through the resources you visited, and ⏮ to return to the resource you started from
@@ -1852,7 +1852,7 @@ Displays SELECT query results in an interactive, high-performance table with adv
 
 - Execute a SELECT query
 - Table plugin activates automatically for SELECT results
-- Click column headers to sort (click again to reverse)
+- Click column headers to sort (click again to reverse, a third time to return to the query order). A sort or search applies to the current result only: the next query starts in its own order, without a search
 - Type in search box to filter rows (highlights matches)
 - Hover over cells to see full content in tooltip
 - Click and drag to select cell ranges, then Ctrl+C to copy
@@ -1863,7 +1863,7 @@ Displays SELECT query results in an interactive, high-performance table with adv
 - Ctrl+click (or Cmd+click) any URI to see its triples as subject, Ctrl+Shift+click to see them as object, or right-click the URI for more options
 - In the describe modal, keep Ctrl+clicking URIs to hop from resource to resource; use ◀ / ▶ (or `Alt+←` / `Alt+→`) to go back and forward, and ⏮ to return to the first resource
 - Use YASR's download button for CSV file export
-- Preferences (column widths, sort state, display options) are saved to localStorage
+- Preferences (display options, decimal places, column widths, link prefix) are saved to localStorage
 
 **More Information:**
 Visit the [Table Plugin Repository](https://github.com/Matdata-eu/yasgui-table-plugin) for detailed documentation.
