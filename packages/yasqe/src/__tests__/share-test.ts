@@ -123,9 +123,9 @@ describe("Share Functionality", () => {
     it("should format PowerShell commands with here-string for query", () => {
       const query = "SELECT * WHERE { ?s ?p ?o }";
       const lines = [
-        '$query = @"',
+        "$query = @'",
         query,
-        '"@',
+        "'@",
         "",
         "$params = @{",
         '    Uri = "https://example.com/sparql"',
@@ -142,8 +142,8 @@ describe("Share Functionality", () => {
       ];
       const psString = lines.join("\n");
 
-      expect(psString).to.include('$query = @"');
-      expect(psString).to.include('"@');
+      expect(psString).to.include("$query = @'");
+      expect(psString).to.include("'@");
       expect(psString).to.include(query);
       expect(psString).to.include('Body = "query=$([System.Net.WebUtility]::UrlEncode($query))"');
       expect(psString).to.not.include('Body = "query=`$query"'); // Should NOT escape the variable

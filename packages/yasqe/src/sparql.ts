@@ -517,11 +517,26 @@ export function getAsCurlString(yasqe: Yasqe, _config?: Config["requestConfig"])
 }
 
 /**
- * Escape PowerShell string by handling special characters
+ * Escape a string for use between double quotes in PowerShell
  */
-function escapePowerShellString(str: string): string {
+export function escapePowerShellString(str: string): string {
   // Escape backtick, double quote, and dollar sign
   return str.replace(/`/g, "``").replace(/"/g, '`"').replace(/\$/g, "`$");
+}
+
+/**
+ * PowerShell lines that assign `text` to the variable `name`, taken literally: nothing in it is expanded.
+ *
+ * Uses a single-quoted here-string, which keeps the text readable and editable. A here-string ends at a line
+ * that starts with `'@`; text with such a line is written as a joined list of single-quoted lines instead.
+ */
+export function powerShellLiteralAssignment(name: string, text: string): string[] {
+  const textLines = text.split(/\r?\n/);
+  if (!textLines.some((line) => /^\s*'@/.test(line))) {
+    return [`$${name} = @'`, ...textLines, `'@`];
+  }
+  const quoted = textLines.map((line) => `    '${line.replace(/'/g, "''")}'`);
+  return [`$${name} = @(`, ...quoted, ') -join "`n"'];
 }
 
 /**
@@ -593,9 +608,7 @@ export function getAsPowerShellString(yasqe: Yasqe, _config?: Config["requestCon
     if (queryParam) {
       // Handle both string and string[] cases - use first element if array
       const queryText = Array.isArray(queryParam) ? queryParam[0] : queryParam;
-      lines.push(`$${queryParamName} = @"`);
-      lines.push(queryText);
-      lines.push(`"@`);
+      lines.push(...powerShellLiteralAssignment(queryParamName, queryText));
       lines.push("");
     }
 
@@ -633,8 +646,8 @@ export function getAsPowerShellString(yasqe: Yasqe, _config?: Config["requestCon
     console.warn("Unexpected request-method for PowerShell", ajaxConfig.reqMethod);
     const body = queryString.stringify(ajaxConfig.args);
     lines.push("$params = @{");
-    lines.push(`    Uri = "${url}"`);
-    lines.push(`    Method = "${ajaxConfig.reqMethod}"`);
+    lines.push(`    Uri = "${escapePowerShellString(url)}"`);
+    lines.push(`    Method = "${escapePowerShellString(ajaxConfig.reqMethod)}"`);
     if (headersLines.length > 0) {
       lines.push("    Headers = @{");
       lines.push(headersLines.join("\n"));
@@ -642,7 +655,7 @@ export function getAsPowerShellString(yasqe: Yasqe, _config?: Config["requestCon
     }
     if (body) {
       lines.push(`    ContentType = "application/x-www-form-urlencoded"`);
-      lines.push(`    Body = "${body.replace(/"/g, '`"')}"`);
+      lines.push(`    Body = "${escapePowerShellString(body)}"`);
     }
     lines.push(`    OutFile = "sparql-generated.${fileExtension}"`);
     lines.push("}");
