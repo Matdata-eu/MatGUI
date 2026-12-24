@@ -127,6 +127,11 @@ export interface Config<EndpointObject extends CatalogueItem = CatalogueItem> {
   yasqe: Partial<YasqeConfig>;
   yasr: YasrConfig;
   requestConfig: YasguiRequestConfig;
+  /**
+   * Other endpoints that may receive the credentials of `requestConfig` (basicAuth, bearerAuth, apiKeyAuth,
+   * oauth2Auth and headers). By default they are only sent to `requestConfig.endpoint`.
+   */
+  credentialEndpoints?: string[];
   contextMenuContainer: HTMLElement | undefined;
   theme?: Theme;
   showThemeToggle?: boolean;

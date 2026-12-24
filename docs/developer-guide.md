@@ -652,6 +652,10 @@ interface Config {
   // Copy endpoint to new tabs
   copyEndpointOnNewTab: boolean;  // default: true
 
+  // Other endpoints that may receive the credentials and headers of requestConfig
+  // (by default only requestConfig.endpoint receives them)
+  credentialEndpoints?: string[];
+
   // Default tab name
   tabName: string;  // default: "Query"
 
@@ -1547,7 +1551,7 @@ interface RequestConfig {
   // Default graphs
   defaultGraphs?: string[];
 
-  // Custom headers
+  // Custom headers, sent to requestConfig.endpoint only (see credentialEndpoints)
   headers?: { [key: string]: string };
 
   // Custom arguments (URL parameters)
@@ -1673,7 +1677,17 @@ const yasgui = new Yasgui(document.getElementById("yasgui"), {
 });
 ```
 
-**Important:** When using programmatic configuration, the credentials will be used for that initial request, but YASGUI will store them in the endpoint-based configuration. Any subsequent tab that uses the same endpoint will automatically use these credentials.
+**Important:** Credentials in `requestConfig` (`basicAuth`, `bearerAuth`, `apiKeyAuth`, `oauth2Auth` and `headers`) are sent to the configured `requestConfig.endpoint` only, in every tab that uses that endpoint. When the user switches a tab to another endpoint, or opens another endpoint from a share link, they are not sent. They are not stored in the browser either. To send them to more endpoints, list those in `credentialEndpoints`:
+
+```javascript
+const yasgui = new Yasgui(document.getElementById("yasgui"), {
+  requestConfig: {
+    endpoint: "https://api.example.com/sparql",
+    bearerAuth: { token: "..." }
+  },
+  credentialEndpoints: ["https://api.example.com/sparql-other"]
+});
+```
 
 #### Managing Endpoint Configurations
 
@@ -1842,7 +1856,7 @@ const yasgui = new Yasgui(document.getElementById("yasgui"), {
 
 #### Disabling Authentication
 
-To disable authentication:
+To remove credentials that were set on a tab with `setRequestConfig` (they are also removed when the tab switches to another endpoint):
 
 ```javascript
 tab.setRequestConfig({
