@@ -416,6 +416,10 @@ export function getAcceptHeader(yasqe: Yasqe, _config: Config["requestConfig"]) 
       acceptHeader = isFunction(config.acceptHeaderSelect)
         ? config.acceptHeaderSelect(yasqe)
         : config.acceptHeaderSelect;
+      // CSV and TSV have no standard form for an ASK answer: ask for JSON, else XML, before the chosen format
+      if (qType == "ASK" && acceptHeader && !/json|xml/.test(acceptHeader)) {
+        acceptHeader = `application/sparql-results+json,application/sparql-results+xml;q=0.9,${acceptHeader};q=0.8`;
+      }
     }
   }
   return acceptHeader;

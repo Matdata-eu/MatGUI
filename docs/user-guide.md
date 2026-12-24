@@ -435,7 +435,7 @@ Type a URL and press `Enter` to use an endpoint that is not in the list. Press `
 
 ### Run and Stop
 
-**Run** sits at the right of the card head and shows the shortcut (`Ctrl ↵`, or `⌘ ↵` on a Mac). While a query runs, the button turns into **Stop**: click it to cancel the request. When the query contains a syntax error, the play icon is replaced by an amber warning icon and the tooltip says so; you can still run the query.
+**Run** sits at the right of the card head and shows the shortcut (`Ctrl ↵`, or `⌘ ↵` on a Mac). While a query runs, the button turns into **Stop**: click it to cancel the request. MatGUI says "Query stopped" and keeps the previous result on screen. When the query contains a syntax error, the play icon is replaced by an amber warning icon and the tooltip says so; you can still run the query.
 
 ### Insert Menu
 
@@ -1176,7 +1176,7 @@ Changes apply at once: there is no Save button. The footer shows **Saved** after
 **General:**
 
 - **Appearance**: the theme (Light, Dark or System) and the editor theme for light and for dark mode
-- **Requests**: the request method (POST or GET), the results format (Accept header of SELECT and ASK queries), the graph format (Accept header of CONSTRUCT and DESCRIBE queries) and custom HTTP headers. These apply to every tab, including tabs you open later
+- **Requests**: the request method (POST or GET), the results format (Accept header of SELECT and ASK queries; with CSV or TSV, ASK queries still ask for JSON first, as those formats have no standard form for a yes/no answer), the graph format (Accept header of CONSTRUCT and DESCRIBE queries) and custom HTTP headers. These apply to every tab, including tabs you open later
 - **Before running a query**: format the query, check CONSTRUCT variables, and show IRI information on hover (see [IRI Hover Info](#iri-hover-info))
 
 **Endpoints:**
