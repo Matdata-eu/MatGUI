@@ -96,6 +96,8 @@ export class Tab extends EventEmitter {
   private yasqeWrapperEl: HTMLDivElement | undefined;
   private yasrWrapperEl: HTMLDivElement | undefined;
   private endpointSelect: EndpointSelect | undefined;
+  /** Delay after the last keystroke before the typed query is stored */
+  private static readonly PERSIST_QUERY_DELAY = 400;
   private settingsModal?: TabSettingsModal;
   private runButton?: HTMLButtonElement;
   private insertMenu?: InsertMenu;
@@ -589,6 +591,9 @@ export class Tab extends EventEmitter {
 
   private closeNow() {
     this.detachKeyboardListeners();
+    // Keep the latest text with the closed tab (it can be reopened), and stop storing it afterwards
+    this.flushYasqeValue();
+    this.detachQueryPersistence();
     if (this.yasqe) this.yasqe.abortQuery();
     if (this.yasgui.getTab() === this) {
       //it's the active tab
@@ -1661,6 +1666,10 @@ export class Tab extends EventEmitter {
     this.mountEditorTools();
 
     this.yasqe.on("blur", this.handleYasqeBlur);
+    // Keep the typed query in the browser storage while typing, not only when the editor loses focus
+    this.yasqe.on("changes", this.handleYasqeChanges);
+    window.addEventListener("pagehide", this.flushYasqeValue);
+    document.addEventListener("visibilitychange", this.handleVisibilityChange);
     this.yasqe.on("query", this.handleYasqeQuery);
     this.yasqe.on("queryBefore", this.handleYasqeQueryBefore);
     this.yasqe.on("queryAbort", this.handleYasqeQueryAbort);
@@ -1764,6 +1773,8 @@ export class Tab extends EventEmitter {
   private destroyYasqe() {
     // As Yasqe extends of CM instead of eventEmitter, it doesn't expose the removeAllListeners function, so we should unregister all events manually
     this.yasqe?.off("blur", this.handleYasqeBlur);
+    this.yasqe?.off("changes", this.handleYasqeChanges);
+    this.detachQueryPersistence();
     this.yasqe?.off("query", this.handleYasqeQuery);
     this.yasqe?.off("queryAbort", this.handleYasqeQueryAbort);
     this.yasqe?.off("resize", this.handleYasqeResize);
@@ -1782,7 +1793,44 @@ export class Tab extends EventEmitter {
     this.yasqe = undefined;
   }
 
+  /** Pending store of the typed query, see handleYasqeChanges */
+  private persistQueryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Store the typed query shortly after the user stops typing, so a reload or a closed browser tab keeps it */
+  private handleYasqeChanges = () => {
+    this.clearPersistQueryTimer();
+    this.persistQueryTimer = setTimeout(this.flushYasqeValue, Tab.PERSIST_QUERY_DELAY);
+  };
+
+  /** Store the query of the editor now, if it differs from the stored one */
+  private flushYasqeValue = () => {
+    this.clearPersistQueryTimer();
+    if (!this.yasqe) return;
+    const value = this.yasqe.getValue();
+    if (value === this.persistentJson.yasqe.value) return;
+    this.persistentJson.yasqe.value = value;
+    this.emit("change", this, this.persistentJson);
+  };
+
+  private clearPersistQueryTimer() {
+    if (this.persistQueryTimer === undefined) return;
+    clearTimeout(this.persistQueryTimer);
+    this.persistQueryTimer = undefined;
+  }
+
+  private detachQueryPersistence() {
+    this.clearPersistQueryTimer();
+    window.removeEventListener("pagehide", this.flushYasqeValue);
+    document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+  }
+
+  /** The browser may discard a hidden page without a pagehide event (mobile, tab freezing) */
+  private handleVisibilityChange = () => {
+    if (document.visibilityState === "hidden") this.flushYasqeValue();
+  };
+
   handleYasqeBlur = (yasqe: Yasqe) => {
+    this.clearPersistQueryTimer();
     this.persistentJson.yasqe.value = yasqe.getValue();
     // Capture prefixes from query if auto-capture is enabled
     this.settingsModal?.capturePrefixesFromQuery();
@@ -1790,6 +1838,7 @@ export class Tab extends EventEmitter {
   };
 
   handleYasqeQuery = (yasqe: Yasqe) => {
+    this.clearPersistQueryTimer();
     //the blur event might not have fired (e.g. when pressing ctrl-enter). So, we'd like to persist the query as well if needed
     if (yasqe.getValue() !== this.persistentJson.yasqe.value) {
       this.persistentJson.yasqe.value = yasqe.getValue();
