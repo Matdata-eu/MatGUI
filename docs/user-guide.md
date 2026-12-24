@@ -239,7 +239,7 @@ LIMIT 10
 
 Matgui automatically saves:
 
-- Your queries in local storage
+- Your queries in local storage, shortly after you stop typing and when you close or reload the page
 - Tab configurations
 - User preferences (theme, layout, etc.)
 
@@ -431,7 +431,7 @@ The endpoint picker shows the label of the current endpoint (when it has one) fo
 - **Endpoints**: the endpoints you used before, filtered while you type. Hover an entry and click × to remove it from your history
 - **Manage endpoints**: opens the **Endpoints** section of the settings
 
-Type a URL and press `Enter` to use an endpoint that is not in the list. Press `Esc` to close the dropdown without changing anything.
+Type a URL and press `Enter` to use an endpoint that is not in the list; clicking elsewhere (for example **Run**) uses the typed URL too. An address without `https://`, such as `dbpedia.org/sparql`, gets it added (`http://` for `localhost`). Text that is not a URL picks the endpoint it matches when exactly one does; otherwise the picker says why it can't use the text. Press `Esc` to close the dropdown without changing anything, or clear the field to keep the current endpoint.
 
 ### Run and Stop
 
