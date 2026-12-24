@@ -64,6 +64,12 @@ type QueryResponse = Response & {
   content: string;
 };
 
+/** A graph without triples: in Turtle, TriG, N-Triples and N-Quads that can be an empty body */
+function isEmptyGraph(response: any): boolean {
+  if (response?.content !== "" || !response.ok) return false;
+  return /turtle|trig|triples|quads/.test(response.headers?.get?.("content-type") || "");
+}
+
 /**
  * Parser class for handling query responses from various formats.
  *
@@ -93,7 +99,7 @@ class Parser {
     if (executionTime) this.executionTime = executionTime; // Parameter has priority
     if (responseOrObject instanceof Error) {
       this.error = responseOrObject;
-    } else if ((<any>responseOrObject).content) {
+    } else if ((<any>responseOrObject).content || isEmptyGraph(responseOrObject)) {
       this.setResponse(<QueryResponse>responseOrObject);
     } else {
       this.setSummary(<Parser.ResponseSummary>responseOrObject);
@@ -103,7 +109,7 @@ class Parser {
     this.res = res;
   }
   public setSummary(summary: Parser.ResponseSummary | any) {
-    if (!summary.data && !summary.error) {
+    if (!summary.data && summary.data !== "" && !summary.error) {
       //This isnt a summary object, just try to recreate a summary object ourselves (assuming we're just passed a sparql-result object directly)
       this.summary = {
         data: summary,
@@ -162,7 +168,7 @@ class Parser {
   }
   private getData(): any {
     if (this.res) {
-      if (this.res.content) return this.res.content;
+      if (this.res.content || isEmptyGraph(this.res)) return this.res.content;
       if (this.res.body) return this.res.body;
       if (this.res.text) return this.res.text; //probably a construct or something
     }
