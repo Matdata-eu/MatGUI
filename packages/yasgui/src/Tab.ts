@@ -911,12 +911,10 @@ export class Tab extends EventEmitter {
     if (running) {
       button.innerHTML = `${icon("stop", 16)}<span class="yasgui-btnLabel">Stop</span>`;
       button.title = "Stop the running query";
-      button.setAttribute("aria-label", "Stop query");
     } else {
-      button.innerHTML = `${icon(invalid ? "alert" : "play", 16, invalid ? 2 : 1.75)}<span class="yasgui-btnLabel">Run</span><kbd class="yasgui-runButton__shortcut">${runShortcutLabel()}</kbd>`;
+      button.innerHTML = `${icon(invalid ? "alert" : "play", 16, invalid ? 2 : 1.75)}<span class="yasgui-btnLabel">Run</span><kbd class="yasgui-runButton__shortcut" aria-hidden="true">${runShortcutLabel()}</kbd>`;
       button.title =
         disabledReason || (invalid ? "The query has syntax errors. Run it anyway" : "Run query (Ctrl+Enter)");
-      button.setAttribute("aria-label", "Run query");
     }
   };
 

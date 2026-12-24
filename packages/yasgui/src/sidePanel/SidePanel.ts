@@ -346,7 +346,6 @@ export default class SidePanel {
     this.rootEl.classList.toggle("hasTabs", visibleCount > 1);
     this.rootEl.classList.toggle("hasViews", visibleCount > 0);
     this.rootEl.style.setProperty("--yasgui-side-panel-width", `${this.clampWidth(this.state.width)}px`);
-    this.rootEl.setAttribute("aria-hidden", String(!open));
     this.pinButton.setAttribute("aria-pressed", String(pinned));
     this.pinButton.title = pinned ? "Unpin panel" : "Pin panel (keep it open)";
     this.pinButton.setAttribute("aria-label", this.pinButton.title);

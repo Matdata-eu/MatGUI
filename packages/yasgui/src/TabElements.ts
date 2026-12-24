@@ -21,7 +21,7 @@ export class TabListEl {
   }
   public delete() {
     if (this.tabEl) {
-      this.tabList._tabsListEl?.removeChild(this.tabEl);
+      this.tabList._tabsEl?.removeChild(this.tabEl);
       delete this.tabList._tabs[this.tabId];
     }
   }
@@ -40,7 +40,8 @@ export class TabListEl {
     if (!this.tabEl) return;
     if (active) {
       addClass(this.tabEl, "active");
-      // add aria-properties
+      // add aria-properties; the panel (its id is the tab id) is only there once the tab was selected
+      this.tabEl.children[0].setAttribute("aria-controls", this.tabId);
       this.tabEl.children[0].setAttribute("aria-selected", "true");
       this.tabEl.children[0].setAttribute("tabindex", "0");
     } else {
@@ -107,7 +108,6 @@ export class TabListEl {
     tabLinkEl.setAttribute("role", "tab");
     tabLinkEl.href = "#" + this.tabId;
     tabLinkEl.id = "tab-" + this.tabId; // use the id for the tabpanel which is tabId to set the actual tab id
-    tabLinkEl.setAttribute("aria-controls", this.tabId); // respective tabPanel id
     // Note: draggable attribute removed - CSS user-select:none prevents text selection during drag
     tabLinkEl.addEventListener("blur", () => {
       if (!this.tabEl) return;
@@ -121,7 +121,7 @@ export class TabListEl {
       if (!this.tabEl) return;
       if (this.tabEl.classList.contains("active")) {
         // Keep arrow-key navigation in sync with actual DOM order
-        const listEl = this.tabList._tabsListEl;
+        const listEl = this.tabList._tabsEl;
         if (!listEl) return;
         this.tabList.tabEntryIndex = Array.prototype.indexOf.call(listEl.children, this.tabEl);
       }
@@ -224,9 +224,11 @@ export class TabList {
   yasgui: Yasgui;
 
   private _selectedTab?: string;
-  private addTabEl?: HTMLDivElement;
   public _tabs: { [tabId: string]: TabListEl } = {};
+  /** The top bar: the side panel button, the tabs, the add button and the global actions */
   public _tabsListEl?: HTMLDivElement;
+  /** The tabs themselves. A `tablist` may hold nothing else, so the buttons around them are outside it. */
+  public _tabsEl?: HTMLDivElement;
   public tabContextMenu?: TabContextMenu;
   public tabEntryIndex: number | undefined;
   private _queryBrowserToggleEl?: HTMLDivElement;
@@ -290,53 +292,37 @@ export class TabList {
     if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
       // Don't handle arrow keys if we're typing in the rename input field
       if (document.activeElement?.tagName === "INPUT") return;
-      if (!this._tabsListEl) return;
-      const numOfChildren = this._tabsListEl.childElementCount;
+      if (!this._tabsEl) return;
+      const numOfTabs = this._tabsEl.childElementCount;
       if (typeof this.tabEntryIndex !== "number") return;
 
-      // The side panel toggle and the global actions are not tabs
-      const isQueryBrowserToggleEntry = (el: Element) =>
-        !!(el as HTMLElement).querySelector?.(".queryBrowserToggle") ||
-        (el as HTMLElement).classList?.contains("yasgui-topBarActions");
-      const advance = (direction: -1 | 1) => {
-        let nextIndex = this.tabEntryIndex as number;
-        for (let i = 0; i < numOfChildren; i++) {
-          nextIndex += direction;
-          if (nextIndex < 0) nextIndex = numOfChildren - 1;
-          if (nextIndex >= numOfChildren) nextIndex = 0;
-
-          const candidate = this._tabsListEl!.children[nextIndex];
-          if (isQueryBrowserToggleEntry(candidate)) continue;
-          if (!candidate.children[0]) continue;
-          return nextIndex;
-        }
-        return this.tabEntryIndex as number;
-      };
-
-      const tabEntryDiv = this._tabsListEl.children[this.tabEntryIndex];
+      const tabEntryDiv = this._tabsEl.children[this.tabEntryIndex];
       // If the current tab does not have active set its tabindex to -1
-      if (!tabEntryDiv.classList.contains("active")) {
+      if (tabEntryDiv && !tabEntryDiv.classList.contains("active")) {
         tabEntryDiv.children[0]?.setAttribute("tabindex", "-1"); // cur tab removed from tab index
       }
       if (e.code === "ArrowLeft") {
-        this.tabEntryIndex = advance(-1);
+        this.tabEntryIndex = (this.tabEntryIndex - 1 + numOfTabs) % numOfTabs;
       }
       if (e.code === "ArrowRight") {
-        this.tabEntryIndex = advance(1);
+        this.tabEntryIndex = (this.tabEntryIndex + 1) % numOfTabs;
       }
-      const newTabEntryDiv = this._tabsListEl.children[this.tabEntryIndex];
-      newTabEntryDiv.children[0]?.setAttribute("tabindex", "0");
-      (newTabEntryDiv.children[0] as HTMLElement | undefined)?.focus(); // focus on the a tag inside the div for click event
+      const newTabEntryDiv = this._tabsEl.children[this.tabEntryIndex];
+      newTabEntryDiv?.children[0]?.setAttribute("tabindex", "0");
+      (newTabEntryDiv?.children[0] as HTMLElement | undefined)?.focus(); // focus on the a tag inside the div for click event
     }
   };
   drawTabsList() {
     this._tabsListEl = document.createElement("div");
     addClass(this._tabsListEl, "tabsList");
-    this._tabsListEl.setAttribute("role", "tablist");
-    this._tabsListEl.addEventListener("keydown", this.handleKeydownArrowKeys);
+
+    this._tabsEl = document.createElement("div");
+    addClass(this._tabsEl, "yasgui-tabs");
+    this._tabsEl.setAttribute("role", "tablist");
+    this._tabsEl.setAttribute("aria-label", "Query tabs");
+    this._tabsEl.addEventListener("keydown", this.handleKeydownArrowKeys);
 
     this._queryBrowserToggleEl = document.createElement("div");
-    this._queryBrowserToggleEl.setAttribute("role", "presentation");
     addClass(this._queryBrowserToggleEl, "yasgui-panelToggleEntry");
 
     if (this.yasgui.config.showBrand) this._queryBrowserToggleEl.appendChild(drawBrand());
@@ -365,8 +351,9 @@ export class TabList {
     if (this.yasgui.sidePanel) addClass(this._tabsListEl, "hasSidePanelRail");
     this._queryBrowserToggleEl.appendChild(panelButton);
     this._tabsListEl.appendChild(this._queryBrowserToggleEl);
+    this._tabsListEl.appendChild(this._tabsEl);
 
-    sortablejs.create(this._tabsListEl, {
+    sortablejs.create(this._tabsEl, {
       group: "tabList",
       animation: 100,
       draggable: ".tab",
@@ -377,15 +364,14 @@ export class TabList {
         this.yasgui.emit("tabOrderChanged", this.yasgui, tabs);
         this.yasgui.persistentConfig.setTabOrder(tabs);
       },
-      filter: ".queryBrowserToggle, .addTab, .yasgui-topBarActions, input, .renaming, .closeTab",
+      filter: "input, .renaming, .closeTab",
       preventOnFilter: false,
       onMove: (ev: any, _origEv: any) => {
         return hasClass(ev.related, "tab");
       },
     });
 
-    this.addTabEl = document.createElement("div");
-    this.addTabEl.setAttribute("role", "presentation");
+    const addTabEl = document.createElement("div");
 
     const addTabLink = document.createElement("button");
     addTabLink.className = "addTab";
@@ -393,18 +379,8 @@ export class TabList {
     addTabLink.title = "Add tab";
     addTabLink.setAttribute("aria-label", "Add a new tab");
     addTabLink.addEventListener("click", this.handleAddNewTab);
-    addTabLink.addEventListener("focus", () => {
-      // sets aria tabEntryIndex to active tab
-      // this.tabEntryIndex = this.getActiveIndex();
-      if (!this._tabsListEl) return;
-      // sets tabEntry to add tab, visually makes sense, not sure about accessibility-wise
-      this.tabEntryIndex = Array.prototype.indexOf.call(this._tabsListEl.children, this.addTabEl);
-    });
-    addTabLink.addEventListener("blur", () => {
-      addTabLink.setAttribute("tabindex", "0"); // maintains tabability
-    });
-    this.addTabEl.appendChild(addTabLink);
-    this._tabsListEl.appendChild(this.addTabEl);
+    addTabEl.appendChild(addTabLink);
+    this._tabsListEl.appendChild(addTabEl);
     this._tabsListEl.appendChild(this.drawGlobalActions());
     this.tabContextMenu = TabContextMenu.get(
       this.yasgui,
@@ -417,7 +393,6 @@ export class TabList {
    */
   private drawGlobalActions(): HTMLDivElement {
     const actions = document.createElement("div");
-    actions.setAttribute("role", "presentation");
     addClass(actions, "yasgui-topBarActions");
     this._actionsEl = actions;
 
@@ -426,8 +401,7 @@ export class TabList {
       search.type = "button";
       search.className = "yasgui-commandSearch";
       search.title = `Search queries, commands and settings (${modKeyLabel()}+K)`;
-      search.setAttribute("aria-label", "Search queries, commands and settings");
-      search.innerHTML = `${icon("search", 16)}<span class="yasgui-commandSearch__text">Search queries and commands</span><kbd>${modKeyLabel()} K</kbd>`;
+      search.innerHTML = `${icon("search", 16)}<span class="yasgui-commandSearch__text">Search queries and commands</span><kbd aria-hidden="true">${modKeyLabel()} K</kbd>`;
       search.addEventListener("click", () => this.yasgui.commandPalette?.open());
       actions.appendChild(search);
     }
@@ -480,9 +454,9 @@ export class TabList {
   }
   public deriveTabOrderFromEls() {
     const tabs: string[] = [];
-    if (this._tabsListEl) {
-      for (let i = 0; i < this._tabsListEl.children.length; i++) {
-        const child = this._tabsListEl.children[i]; //this is the tab div
+    if (this._tabsEl) {
+      for (let i = 0; i < this._tabsEl.children.length; i++) {
+        const child = this._tabsEl.children[i]; //this is the tab div
         const anchorTag = child.children[0]; //this one has an href
         if (anchorTag) {
           const href = (<HTMLAnchorElement>anchorTag).href;
@@ -506,12 +480,12 @@ export class TabList {
     this._tabs[tabId] = new TabListEl(this.yasgui, this, tabId);
     const tabConf = this.yasgui.persistentConfig.getTab(tabId);
     if (index !== undefined && index < this.yasgui.persistentConfig.getTabs().length - 1) {
-      this._tabsListEl?.insertBefore(
+      this._tabsEl?.insertBefore(
         this._tabs[tabId].draw(tabConf.name),
         this._tabs[this.yasgui.persistentConfig.getTabs()[index + 1]].tabEl || null,
       );
     } else {
-      this._tabsListEl?.insertBefore(this._tabs[tabId].draw(tabConf.name), this.addTabEl || null);
+      this._tabsEl?.insertBefore(this._tabs[tabId].draw(tabConf.name), null);
     }
   }
   public destroy() {
@@ -525,6 +499,7 @@ export class TabList {
     this._actionsEl = undefined;
     this._tabsListEl?.remove();
     this._tabsListEl = undefined;
+    this._tabsEl = undefined;
     this._queryBrowserToggleEl = undefined;
   }
 }

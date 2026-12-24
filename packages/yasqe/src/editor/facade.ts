@@ -178,6 +178,7 @@ export abstract class EditorFacade {
         this.compartments.extraKeys.of(extraKeysExtension(options.extraKeys, () => this)),
         this.compartments.tabMode.of(tabKeymap(options.tabMode)),
         defaultKeymaps(),
+        EditorView.contentAttributes.of({ "aria-label": "SPARQL query" }),
         EditorView.updateListener.of((update) => this.handleUpdate(update)),
         EditorView.domEventHandlers({
           blur: () => {
