@@ -336,8 +336,8 @@ export async function executeQuery(
     }
     return queryResponse;
   } catch (e) {
-    if (e instanceof Error && e.message === "Aborted") {
-      // The query was aborted. We should not do or draw anything
+    if (isAbort(e)) {
+      // The query was stopped. We should not do or draw anything: the previous result stays
     } else {
       // Check if this is a network/CORS error from fetch (not an error we threw with status info)
       if (e instanceof Error && !("status" in e)) {
@@ -354,6 +354,12 @@ export async function executeQuery(
     if (!silent) yasqe.emit("error", e);
     throw e;
   }
+}
+
+/** A stopped request: browsers reject with an AbortError ("signal is aborted without reason" in Chrome) */
+function isAbort(e: unknown): boolean {
+  const error = e as { name?: string; message?: string } | undefined;
+  return !!error && (error.name === "AbortError" || error.message === "Aborted");
 }
 
 export type RequestArgs = { [argName: string]: string | string[] };

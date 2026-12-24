@@ -1,4 +1,4 @@
-import { showAlert, showChoice } from "./dialogs";
+import { showAlert, showChoice, showToast } from "./dialogs";
 import { EventEmitter } from "events";
 import { addClass, removeClass, getAsValue } from "@matdata/yasgui-utils";
 import { TabListEl } from "./TabElements";
@@ -884,6 +884,7 @@ export class Tab extends EventEmitter {
       if (!yasqe || yasqe.config.queryingDisabled) return;
       if (yasqe.isQueryRunning()) {
         yasqe.abortQuery();
+        showToast("Query stopped", { host: this.yasgui.rootEl });
       } else {
         this.query().catch(() => {});
       }
