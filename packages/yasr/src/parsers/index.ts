@@ -252,7 +252,7 @@ class Parser {
   public getVariables(): string[] {
     const json = this.getAsJson();
 
-    if (json && json.head) return json.head.vars;
+    if (json && json.head) return json.head.vars || [];
 
     return [];
   }
