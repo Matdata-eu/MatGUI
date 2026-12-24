@@ -15,9 +15,15 @@ $minTabHeight: 56px;
     box-sizing: border-box;
     font-family: var(--yasgui-font-family, inherit);
 
-    > div {
+    > div,
+    .tab {
       display: flex;
       align-items: stretch;
+    }
+
+    // Laid out as part of the bar: the tabs wrap with the buttons around them
+    > .yasgui-tabs {
+      display: contents;
     }
 
     .yasgui-panelToggleEntry {
@@ -161,7 +167,7 @@ $minTabHeight: 56px;
       border: none;
       border-radius: var(--yasgui-radius-button, 8px);
       background: var(--yasgui-surface-sunken, #edf1f6);
-      color: var(--yasgui-ink-subtle, #6a7380);
+      color: var(--yasgui-ink-muted, #56606c);
       font: inherit;
       text-align: left;
       cursor: pointer;
@@ -186,7 +192,7 @@ $minTabHeight: 56px;
       }
 
       &:hover {
-        color: var(--yasgui-ink-muted, #56606c);
+        color: var(--yasgui-ink, #1c2633);
         box-shadow: inset 0 0 0 1px var(--yasgui-line, #dfe5ec);
       }
 

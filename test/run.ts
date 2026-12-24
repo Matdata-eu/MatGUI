@@ -9,6 +9,7 @@ const expect = chai.expect;
 import Yasqe from "@matdata/yasqe";
 //@ts-ignore ignore unused warning
 import { setup, destroy, closePage, getPage, makeScreenshot, inspectLive, wait } from "./utils.js";
+import "./a11y-browser.js";
 import "./endpoint-describe-browser.js";
 import "./iri-hover-browser.js";
 import "./quick-start-browser.js";
