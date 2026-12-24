@@ -9,10 +9,10 @@ import {
   unfoldBlockAt,
 } from "./editor/folding";
 import { getPrefixesFromQuery, addPrefixes, removePrefixes, Prefixes } from "./prefixUtils";
-import { getPreviousNonWsToken, getNextNonWsToken, getCompleteToken } from "./tokenUtils";
+import { getPreviousNonWsToken, getNextNonWsToken, getCompleteToken, isPunctuationToken } from "./tokenUtils";
 import { Storage as YStorage } from "@matdata/yasgui-utils";
 import queryString from "query-string";
-import tooltip from "./tooltip";
+import tooltip, { hideTooltip } from "./tooltip";
 import { addClass, removeClass } from "@matdata/yasgui-utils";
 import * as Sparql from "./sparql";
 
@@ -124,6 +124,8 @@ export class Yasqe extends EditorFacade {
   private static storageNamespace = "triply";
   public autocompleters: { [name: string]: Autocompleter.Completer | undefined } = {};
   private prevQueryValid = false;
+  /** The query text as it was last loaded (initial value or setValue), see [[formatBeforeRun]] */
+  private loadedValue: string | undefined;
   public queryValid = true;
   /** The first syntax error of the query, set by [[checkSyntax]] (undefined when the query is valid) */
   public syntaxError: { line: number; message: string } | undefined;
@@ -213,7 +215,13 @@ export class Yasqe extends EditorFacade {
 
     if (this.config.resizeable) this.drawResizer();
     if (this.config.collapsePrefixesOnLoad) this.collapsePrefixes(true);
+    this.loadedValue = this.getValue();
     this.registerEventListeners();
+  }
+  /** Replaces the whole query, e.g. when a saved query is opened. */
+  public setValue(value: string) {
+    super.setValue(value);
+    this.loadedValue = value;
   }
   private handleHashChange = () => {
     this.config.consumeShareLink?.(this);
@@ -1452,7 +1460,7 @@ export class Yasqe extends EditorFacade {
       if (stringVal === ";") {
         //it shouldnt be part of a group concat though.
         //To check this case, we need to check the previous char type in the stacktrace
-        if (stackTrace.length > 2 && stackTrace[stackTrace.length - 2] === "punc") return 0;
+        if (stackTrace.length > 2 && isPunctuationToken(stackTrace[stackTrace.length - 2])) return 0;
         return 1;
       }
 
@@ -1549,53 +1557,146 @@ export class Yasqe extends EditorFacade {
     }
   }
 
+  /**
+   * Legacy formatter. Formats the selection, or the whole query when nothing is selected. The
+   * cursor and selection stay on the same part of the query (a whole-query format no longer
+   * leaves everything selected).
+   */
   public autoformat() {
-    if (!this.getDoc().somethingSelected()) this.execCommand("selectAll");
-    const from = this.getDoc().getCursor("start");
-    const to: Position = this.getDoc().getCursor("end");
-    var absStart = this.getDoc().indexFromPos(from);
-    var absEnd = this.getDoc().indexFromPos(to);
+    const doc = this.getDoc();
+    const wholeQuery = !doc.somethingSelected();
+    const oldText = this.getValue();
+    const anchor = doc.indexFromPos(doc.getCursor("anchor"));
+    const head = doc.indexFromPos(doc.getCursor("head"));
+    const from: Position = wholeQuery ? { line: 0, ch: 0 } : doc.getCursor("start");
+    const to: Position = wholeQuery ? doc.posFromIndex(oldText.length) : doc.getCursor("end");
+    var absStart = doc.indexFromPos(from);
+    var absEnd = doc.indexFromPos(to);
     // Insert additional line breaks where necessary according to the
     // mode's syntax
 
     const res = this.autoformatSelection(absStart, absEnd);
-
     // Replace and auto-indent the range
     this.operation(() => {
-      this.getDoc().replaceRange(res, from, to);
-      var startLine = this.getDoc().posFromIndex(absStart).line;
-      var endLine = this.getDoc().posFromIndex(absStart + res.length).line;
+      if (res !== oldText.substring(absStart, absEnd)) doc.replaceRange(res, from, to);
+      var startLine = doc.posFromIndex(absStart).line;
+      var endLine = doc.posFromIndex(absStart + res.length).line;
       for (var i = startLine; i <= endLine; i++) {
         this.indentLine(i);
       }
     });
+    const newText = this.getValue();
+    if (wholeQuery) {
+      doc.setSelection(
+        doc.posFromIndex(Yasqe.mapOffsetIgnoringWhitespace(oldText, newText, anchor)),
+        doc.posFromIndex(Yasqe.mapOffsetIgnoringWhitespace(oldText, newText, head)),
+      );
+    }
+    return newText !== oldText;
   }
 
-  public formatQuery() {
+  /**
+   * Maps an offset in `oldText` to the offset of the same spot in `newText`, where the two differ
+   * (mostly) in whitespace, such as before and after formatting. The spot is identified by the
+   * number of non-whitespace characters before it.
+   */
+  public static mapOffsetIgnoringWhitespace(oldText: string, newText: string, offset: number): number {
+    offset = Math.max(0, Math.min(offset, oldText.length));
+    let count = 0;
+    for (let i = 0; i < offset; i++) if (!/\s/.test(oldText[i])) count++;
+    // Right before a non-whitespace character: stay right before it (e.g. at the start of an
+    // indented line). Otherwise stay right after the previous non-whitespace character.
+    const beforeChar = offset < oldText.length && !/\s/.test(oldText[offset]);
+    let seen = 0;
+    for (let i = 0; i < newText.length; i++) {
+      if (/\s/.test(newText[i])) continue;
+      if (beforeChar && seen === count) return i;
+      seen++;
+      if (!beforeChar && seen === count) return i + 1;
+    }
+    return count === 0 ? 0 : newText.length;
+  }
+
+  /**
+   * Replaces the query text by `newText`, changing only the part that differs, and keeps the
+   * cursor and selection on the same part of the query (in view). Returns whether anything changed.
+   */
+  private replaceTextKeepingCursor(newText: string): boolean {
+    const oldText = this.getValue();
+    if (newText === oldText) return false;
+    const doc = this.getDoc();
+    const anchor = doc.indexFromPos(doc.getCursor("anchor"));
+    const head = doc.indexFromPos(doc.getCursor("head"));
+    let prefix = 0;
+    const maxPrefix = Math.min(oldText.length, newText.length);
+    while (prefix < maxPrefix && oldText[prefix] === newText[prefix]) prefix++;
+    let suffix = 0;
+    const maxSuffix = Math.min(oldText.length, newText.length) - prefix;
+    while (suffix < maxSuffix && oldText[oldText.length - 1 - suffix] === newText[newText.length - 1 - suffix])
+      suffix++;
+    this.operation(() => {
+      doc.replaceRange(
+        newText.substring(prefix, newText.length - suffix),
+        doc.posFromIndex(prefix),
+        doc.posFromIndex(oldText.length - suffix),
+      );
+      doc.setSelection(
+        doc.posFromIndex(Yasqe.mapOffsetIgnoringWhitespace(oldText, newText, anchor)),
+        doc.posFromIndex(Yasqe.mapOffsetIgnoringWhitespace(oldText, newText, head)),
+      );
+    });
+    return true;
+  }
+
+  /**
+   * Formats the query with sparql-formatter. When the formatter can't parse the query, it falls
+   * back to the legacy formatter, unless `fallback` is false: then the query is left as it is.
+   * Returns whether the query text changed.
+   */
+  public formatQuery(fallback = true): boolean {
+    let formatted: string;
     try {
-      const currentQuery = this.getValue();
-      const formatted = spfmt.format(currentQuery);
-      this.setValue(formatted);
-      // Collapse prefixes after formatting
-      this.collapsePrefixes(true);
+      formatted = spfmt.format(this.getValue());
     } catch (error) {
+      if (!fallback) return false;
       console.warn(
         "Failed to format SPARQL query using sparql-formatter. This may be due to syntax errors in the query. Falling back to legacy formatter.",
         error,
       );
       // If formatting fails, fall back to the built-in autoformat
-      this.autoformat();
+      const changed = this.autoformat();
       // That rewrites the whole query, which drops the fold of the prefixes
-      this.collapsePrefixes(true);
+      if (changed) this.collapsePrefixes(true);
+      return changed;
+    }
+    const changed = this.replaceTextKeepingCursor(formatted);
+    // Collapse prefixes after formatting
+    if (changed) this.collapsePrefixes(true);
+    return changed;
+  }
+
+  public format(): boolean {
+    const formatterType = this.persistentConfig?.formatterType || "sparql-formatter";
+    if (formatterType === "legacy") {
+      return this.autoformat();
+    } else {
+      return this.formatQuery();
     }
   }
 
-  public format() {
+  /**
+   * "Format the query" before a run. Only formats a query that was changed since it was loaded
+   * (so running an opened saved query doesn't mark it as changed), and leaves a query the
+   * formatter can't parse as it is.
+   */
+  private formatBeforeRun() {
+    if (this.getValue() === this.loadedValue) return;
     const formatterType = this.persistentConfig?.formatterType || "sparql-formatter";
     if (formatterType === "legacy") {
-      this.autoformat();
+      // The legacy formatter works on the token stream; don't let it touch a query with a syntax error
+      if (this.queryValid) this.autoformat();
     } else {
-      this.formatQuery();
+      this.formatQuery(false);
     }
   }
   //values in the form of {?var: 'value'}, or [{?var: 'value'}]
@@ -1641,7 +1742,7 @@ export class Yasqe extends EditorFacade {
       function (stringVal: string, className: string, _row: number, _col: number, _state: TokenizerState) {
         if (className === "keyword" && stringVal.toLowerCase() === "select") gotSelect = true;
         newQuery += stringVal;
-        if (gotSelect && !injected && className === "punc" && stringVal === "{") {
+        if (gotSelect && !injected && isPunctuationToken(className) && stringVal === "{") {
           injected = true;
           //start injecting
           newQuery += "\n" + injectString;
@@ -1670,6 +1771,8 @@ export class Yasqe extends EditorFacade {
     this.queryValid = true;
     this.syntaxError = undefined;
 
+    // The error icons are recreated below: hide a tooltip whose icon is about to disappear
+    hideTooltip(this);
     this.clearGutter("gutterErrorBar");
     this.clearSyntaxErrorHighlight();
 
@@ -1779,6 +1882,7 @@ export class Yasqe extends EditorFacade {
 
   public checkConstructVariables() {
     // Clear any existing warnings first
+    hideTooltip(this);
     this.clearGutter("gutterConstructWarning");
 
     // Only check if enabled, query is valid, and it's a CONSTRUCT query
@@ -2080,7 +2184,7 @@ export class Yasqe extends EditorFacade {
     if (this.config.queryingDisabled) return Promise.reject("Querying is disabled.");
     // Auto-format query before execution if enabled in persistent config
     if (this.persistentConfig?.autoformatOnQuery) {
-      this.format();
+      this.formatBeforeRun();
     }
     // Abort previous request
     this.abortQuery();
@@ -2163,6 +2267,7 @@ export class Yasqe extends EditorFacade {
   public destroy() {
     // Abort running query
     this.abortQuery();
+    hideTooltip(this);
     this.closeMapPopupHandler?.();
     this.unregisterEventListeners();
     this.horizontalResizeWrapper?.removeEventListener("mousedown", this.initDrag, false);
