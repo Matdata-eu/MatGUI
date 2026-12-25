@@ -1817,9 +1817,9 @@ Displays SELECT query results in an interactive, high-performance table with adv
 **Features:**
 
 - **Virtual Scrolling**: Efficiently handles 10,000+ rows without pagination
-- **Sortable Columns**: Click column headers to sort ascending/descending
+- **Sortable Columns**: Click column headers to sort ascending/descending; a third click returns to the order of the query. Numbers sort numerically, dates and times chronologically, other values as natural text (`item2` before `item10`)
 - **Column Resizing**: Drag column borders to resize
-- **Real-time Search**: Filter rows by text with highlighting
+- **Real-time Search**: Filter rows by text with highlighting. The search matches what a cell shows (a rounded number, a short IRI such as `ex:NL`) as well as its full value; start the search with `@` to filter on a language tag (`@en`)
 - **Cell Selection**: Select individual cells or ranges with Shift+Click, copy with Ctrl+C
 - **Cell Formatting**: URIs, literals, blank nodes, and datatypes properly rendered
 - **Tooltips**: Hover over any cell to view full content
@@ -1827,11 +1827,11 @@ Displays SELECT query results in an interactive, high-performance table with adv
 - **CSV Download**: Integrated with YASR's download interface
 - **Dynamic Theming**: Automatically adapts to Matgui light/dark theme changes
 - **Customizable Display**:
-  - **URI Display**: Toggle between full URIs and prefixed abbreviations (e.g., `foaf:name`)
+  - **URI Display**: Toggle between full URIs and prefixed abbreviations (e.g., `foaf:name`). An IRI without a known prefix is shown without its `https://` (e.g., `dbpedia.org/sparql`)
   - **Datatypes**: Show/hide datatype annotations on literals (e.g., `"42"^^xsd:integer`)
   - **Ellipsis Mode**: Truncate long cell content with "..." (hover for tooltip or click for modal)
   - **Fit Controls**: Fit table to data width or window width
-- **Smart Formatters**: Auto-render columns based on variable name suffixes — `stars` (star ratings), `percent` (progress bars), `image` (images), `color`/`colour` (color swatches), and `description` (wrapping text)
+- **Smart Formatters**: Auto-render columns based on variable name suffixes — `stars` (star ratings, for values from 0 to 5), `percent` (progress bars that show the real value; only the bar is limited to 0-100), `image` (images), `color`/`colour` (color swatches), and `description` (wrapping text)
 - **Decimal Places**: Configure a fixed number of fraction digits for `xsd:float`, `xsd:double`, and `xsd:decimal` literals, or leave unset to show raw values. A number that would lose too much this way keeps three significant digits (`0.000123456` shows as `0.000123`, not `0.00`); the tooltip, copies and exports always have the full value
 - **Describe Resource**: Ctrl+click (or Cmd+click on macOS) any URI to run a background query for the triples where it is the **subject**, or Ctrl+Shift+click for the triples where it is the **object**, and view them in a modal. Right-click a URI for the same options, to run them as a new query that replaces the editor query, or to copy the URI with **Copy URI**
 - **Describe Navigation**: Ctrl+click (or Ctrl+Shift+click) a URI inside the describe modal to hop to that resource. Use the ◀ / ▶ buttons in the modal header (or `Alt+←` / `Alt+→`) to step back and forward through the resources you visited, and ⏮ to return to the resource you started from
@@ -1849,7 +1849,7 @@ Displays SELECT query results in an interactive, high-performance table with adv
 - **Fit to Window**: Resize columns proportionally to fill viewport width
 - **Copy as Markdown**: Copy entire table in Markdown format with visual confirmation
 - **Copy as CSV**: Copy entire table as comma-separated values with visual confirmation
-- **Copy as TSV**: Copy entire table as tab-delimited values with visual confirmation
+- **Copy as TSV**: Copy entire table as tab-delimited values with visual confirmation. A value with a tab or a line break is quoted, so it stays in one cell when pasted into a spreadsheet; in Markdown, `|` is escaped and line breaks become `<br>`
 - **Download CSV**: Access via YASR's download button for CSV file export
 - **URI Context Menu**: Right-click any URI to open it, copy the full URI to the clipboard, describe it in a modal, or describe it as a new query
 
@@ -1865,10 +1865,10 @@ Displays SELECT query results in an interactive, high-performance table with adv
 
 - Execute a SELECT query
 - Table plugin activates automatically for SELECT results
-- Click column headers to sort (click again to reverse)
+- Click column headers to sort (click again to reverse, a third time to return to the query order). A sort or search applies to the current result only: the next query starts in its own order, without a search
 - Type in search box to filter rows (highlights matches)
 - Hover over cells to see full content in tooltip
-- Click and drag to select cell ranges, then Ctrl+C to copy
+- Click and drag to select cell ranges, then Ctrl+C to copy (while a text field has focus, or text is selected, Ctrl+C copies that text instead)
 - Use copy buttons to export entire table in different formats
 - Use fit controls to optimize column widths
 - Open the **Display** dropdown to toggle URI mode, datatypes, ellipsis, smart formatters, and set decimal places
@@ -1876,7 +1876,8 @@ Displays SELECT query results in an interactive, high-performance table with adv
 - Ctrl+click (or Cmd+click) any URI to see its triples as subject, Ctrl+Shift+click to see them as object, or right-click the URI for more options
 - In the describe modal, keep Ctrl+clicking URIs to hop from resource to resource; use ◀ / ▶ (or `Alt+←` / `Alt+→`) to go back and forward, and ⏮ to return to the first resource
 - Use YASR's download button for CSV file export
-- Preferences (column widths, sort state, display options) are saved to localStorage
+- Preferences (display options, decimal places, column widths, link prefix) are saved to localStorage
+- From the keyboard: Tab to a column header and press Enter or Space to sort; on a URI, press the Menu key to open its menu (arrow keys to move, Escape to close); open Fit, Copy, View settings or Link with Enter or Arrow Down, and close them with Escape
 
 **More Information:**
 Visit the [Table Plugin Repository](https://github.com/Matdata-eu/yasgui-table-plugin) for detailed documentation.
