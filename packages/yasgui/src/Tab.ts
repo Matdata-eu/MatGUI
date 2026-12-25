@@ -1,4 +1,4 @@
-import { showAlert, showChoice, showToast } from "./dialogs";
+import { showAlert, showChoice, showConfirm, showToast } from "./dialogs";
 import { EventEmitter } from "events";
 import { addClass, removeClass, getAsValue } from "@matdata/yasgui-utils";
 import { TabListEl } from "./TabElements";
@@ -372,27 +372,55 @@ export class Tab extends EventEmitter {
     const backend = getWorkspaceBackend(workspace, { persistentConfig: this.yasgui.persistentConfig });
     const meta = this.getManagedQueryMetadata();
 
-    const expectedVersionTag = (() => {
-      // A version tag only applies when saving over the same query in the same workspace.
-      if (meta?.workspaceId !== workspace.id) return undefined;
-      return versionTagFromRef(meta.backendType, meta.lastSavedVersionRef);
-    })();
+    // A version tag only applies when saving over the same query in the same workspace.
+    const sameWorkspace = !!meta && meta.workspaceId === workspace.id;
+    const expectedVersionTag = sameWorkspace
+      ? versionTagFromRef(meta.backendType, meta.lastSavedVersionRef)
+      : undefined;
+    const currentQueryId = sameWorkspace ? this.getManagedQueryIdFromMetadata(meta) || "" : "";
 
-    try {
-      modal.notifySaveInProgress();
-      const { managedMetadata } = await saveManagedQuery({
+    const chosen = result;
+    const save = (overwrite: boolean) =>
+      saveManagedQuery({
         backend,
         backendType: workspace.type,
         workspaceId: workspace.id,
         workspaceIri: workspace.type === "sparql" ? workspace.workspaceIri : undefined,
-        folderPath: result.folderPath,
-        name: result.name,
-        filename: result.filename,
+        folderPath: chosen.folderPath,
+        name: chosen.name,
+        filename: chosen.filename,
         queryText: this.getQueryTextForSave(),
         associatedEndpoint: workspace.type === "sparql" ? resolveEndpointUrl(this.getEndpoint()) : undefined,
-        message: result.message,
+        message: chosen.message,
         expectedVersionTag,
+        currentQueryId,
+        overwrite,
       });
+
+    try {
+      modal.notifySaveInProgress();
+      let saved: Awaited<ReturnType<typeof saveManagedQuery>>;
+      try {
+        saved = await save(false);
+      } catch (e) {
+        const err = asWorkspaceBackendError(e);
+        if (err.code !== "ALREADY_EXISTS") throw e;
+        const replace = await showConfirm(
+          `${err.message} Replace it with this query? Its earlier versions stay in the history.`,
+          {
+            host: this.yasgui.rootEl,
+            title: "Replace the existing query?",
+            confirmLabel: "Replace",
+            danger: true,
+          },
+        );
+        if (!replace) {
+          modal.notifySaveComplete();
+          return;
+        }
+        saved = await save(true);
+      }
+      const { managedMetadata } = saved;
 
       modal.notifySaveComplete();
       this.setManagedQueryMetadata(managedMetadata);
@@ -1298,16 +1326,21 @@ export class Tab extends EventEmitter {
 
     try {
       this.getTabListEl().setAsRenaming(true);
-      await backend.writeQuery(newPath, this.getQueryTextForSave(), {
-        message: `Rename ${oldFilename} to ${newFilename}`,
-      });
-
-      if (!backend.deleteQuery) {
-        void showAlert("This workspace does not support deleting queries, so the old file could not be removed.", {
-          host: this.yasgui.rootEl,
-        });
+      if (backend.renameQuery) {
+        // Moves the saved text only (unsaved edits stay unsaved) and refuses to replace an existing file.
+        await backend.renameQuery(oldPath, nextName);
       } else {
-        await backend.deleteQuery(oldPath);
+        await backend.writeQuery(newPath, this.getQueryTextForSave(), {
+          message: `Rename ${oldFilename} to ${newFilename}`,
+          createOnly: true,
+        });
+        if (!backend.deleteQuery) {
+          void showAlert("This workspace does not support deleting queries, so the old file could not be removed.", {
+            host: this.yasgui.rootEl,
+          });
+        } else {
+          await backend.deleteQuery(oldPath);
+        }
       }
 
       const read = await backend.readQuery(newPath);

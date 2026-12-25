@@ -1414,7 +1414,7 @@ Note: the recommended type of workspace is SPARQL. It is more feature rich (allo
   - You can **select an existing workspace** from the dropdown to reuse already-stored managed queries and collaborate with others using the same workspace.
   - Or choose **"➕ Enter new workspace IRI"** from the dropdown to create a fresh workspace. This reveals a text field where you can enter a custom IRI for your new workspace.
   - If the query for existing workspaces fails (e.g., due to permissions), the dropdown will show "Failed to load workspaces" and you can still enter a new workspace IRI manually.
-- **Default graph (optional)**: the named graph to read/write workspace data in (sent as `default-graph-uri`). Leave empty to use the store’s default dataset behavior.
+- **Default graph (optional)**: the named graph to read/write workspace data in. Queries send it as `default-graph-uri`; updates name it in the update itself (`INSERT DATA { GRAPH <…> { … } }` or `WITH <…>`). Leave empty to use the store’s default graph.
 
 **URI minting strategy:**
 
@@ -1648,6 +1648,8 @@ A value in `workspace.json` wins over the file header; without either, the file 
 
 - Use the tab context menu action **Save as managed query**, or **Save current tab** at the bottom of the Queries view
 - Saving the same query text does not create a new version; changing text creates a new version
+- If another query with the same name (Git: the same file) already exists in that folder, MatGUI asks before it replaces it. Choose **Replace** to save over it (its earlier versions stay in the history) or **Cancel** to pick another name
+- Renaming or moving a query to a name that is already taken in the folder is refused, so no file is overwritten. Renaming a Git query keeps unsaved edits in the tab; they are not committed with the rename
 
 **Copy URI of a managed query:**
 
