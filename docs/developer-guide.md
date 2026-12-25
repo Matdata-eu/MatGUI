@@ -767,7 +767,8 @@ interface Config {
   // fetched from the tab's endpoint. Users can also switch it off in Settings → General
   iriHover?: boolean;  // default: true
 
-  // Look up IRIs the endpoint doesn't describe in LOV (lov.linkeddata.es)
+  // Look up IRIs the endpoint doesn't describe in LOV (lov.linkeddata.es). Users can also switch it off
+  // in Settings → General; false hides that setting and never contacts LOV
   iriHoverLovFallback?: boolean;  // default: true
 
   // Documentation link in the menu of the help button of the top bar; false leaves it out.

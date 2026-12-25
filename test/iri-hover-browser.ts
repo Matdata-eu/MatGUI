@@ -159,6 +159,17 @@ describe("IRI hover info", function () {
     expect(queries.some((q) => q.startsWith("LOV") && q.includes("GRAPH ?g"))).to.equal(true);
   });
 
+  it("doesn't try LOV when the user switched it off", async function () {
+    await page.evaluate(() => (window as any).yasgui.persistentConfig.setIriHoverLovEnabled(false));
+    await hover("Unknown");
+    await page.waitForFunction(
+      () => document.querySelector(".yasqe_iriHover")?.textContent?.includes("No label, description or type"),
+      { timeout: 5000 },
+    );
+    expect(queries.some((q) => q.includes("<http://example.org/Unknown>"))).to.equal(true);
+    expect(queries.some((q) => q.startsWith("LOV"))).to.equal(false);
+  });
+
   it("shows nothing for variables", async function () {
     await hover("?s");
     await new Promise((resolve) => setTimeout(resolve, 1000));

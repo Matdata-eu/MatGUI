@@ -1661,7 +1661,12 @@ export class Tab extends EventEmitter {
           ? undefined
           : (_yasqe, iri) =>
               this.yasgui.persistentConfig.getIriHoverEnabled()
-                ? createIriHover(this, iri, this.yasgui.config.iriHoverLovFallback !== false)
+                ? createIriHover(
+                    this,
+                    iri,
+                    this.yasgui.config.iriHoverLovFallback !== false &&
+                      this.yasgui.persistentConfig.getIriHoverLovEnabled(),
+                  )
                 : undefined),
       requestConfig: () => {
         const processedReqConfig: YasguiRequestConfig = {

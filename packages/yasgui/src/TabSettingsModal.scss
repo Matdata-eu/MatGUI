@@ -321,6 +321,14 @@
     outline: 2px solid var(--yasgui-focus, #044a8c);
     outline-offset: 2px;
   }
+
+  input:disabled {
+    cursor: not-allowed;
+  }
+
+  input:disabled + .settingsSwitchTrack {
+    opacity: 0.5;
+  }
 }
 
 // Two or three choices side by side

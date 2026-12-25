@@ -20,6 +20,7 @@ export interface PersistedJson {
   orientation?: "vertical" | "horizontal";
   showSnippetsBar?: boolean;
   iriHoverEnabled?: boolean; // Show info when hovering an IRI in the editor (default: true)
+  iriHoverLovEnabled?: boolean; // Look up IRIs the endpoint doesn't describe in LOV (default: true)
   disabledDevButtons?: string[]; // Endpoints of developer-configured buttons that are disabled by user
   codeMirrorThemeLight?: string; // User-selected CodeMirror theme for light mode
   codeMirrorThemeDark?: string; // User-selected CodeMirror theme for dark mode
@@ -280,6 +281,16 @@ export default class PersistentConfig {
 
   public setIriHoverEnabled(enabled: boolean) {
     this.persistedJson.iriHoverEnabled = enabled;
+    this.toStorage();
+  }
+
+  /** Whether hovering an IRI the endpoint doesn't describe may send it to LOV (lov.linkeddata.es) */
+  public getIriHoverLovEnabled(): boolean {
+    return this.persistedJson.iriHoverLovEnabled !== false;
+  }
+
+  public setIriHoverLovEnabled(enabled: boolean) {
+    this.persistedJson.iriHoverLovEnabled = enabled;
     this.toStorage();
   }
 
