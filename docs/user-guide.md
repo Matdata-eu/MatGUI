@@ -2524,7 +2524,7 @@ Master Matgui with these keyboard shortcuts for faster querying.
 | --------------------------- | -------------------------------- |
 | `Ctrl+Enter` / `Cmd+Enter`  | Execute query                    |
 | `Ctrl+Space`                | Trigger autocomplete             |
-| `Ctrl+S`                    | Save query to local storage      |
+| `Ctrl+S` / `Cmd+S`          | Save the query to its workspace, or open the save dialog for a new query |
 | `Ctrl+Shift+F`              | Format query                     |
 | `Ctrl+/`                    | Toggle comment on selected lines |
 | `Ctrl+Shift+D`              | Duplicate current line           |
@@ -2546,10 +2546,12 @@ Master Matgui with these keyboard shortcuts for faster querying.
 
 ### Matgui Tabs
 
-| Shortcut                                 | Action                                        |
-| ---------------------------------------- | --------------------------------------------- |
-| `Ctrl+Alt+Tab` / `Cmd+Alt+Tab`           | Switch to previously used Matgui tab          |
-| `Ctrl+Alt+Shift+Tab` / `Cmd+Alt+Shift+Tab` | Switch to next tab in recently used order   |
+| Shortcut                     | Action                                                              |
+| ---------------------------- | ------------------------------------------------------------------- |
+| `Ctrl+,` / `Cmd+,`           | Switch to the previously used tab (press again to go further back) |
+| `Ctrl+Alt+,` / `Cmd+Alt+,`   | Go forward again in the recently used order                         |
+
+`Ctrl+Tab` can't be used for this: browsers keep it for their own tabs.
 
 ### Workspace
 
@@ -2563,11 +2565,11 @@ Master Matgui with these keyboard shortcuts for faster querying.
 
 | Shortcut           | Action            |
 | ------------------ | ----------------- |
-| `Ctrl+F` / `Cmd+F` | Find in query     |
-| `Ctrl+H` / `Cmd+H` | Find and replace  |
-| `Ctrl+G` / `Cmd+G` | Go to line        |
+| `Ctrl+F` / `Cmd+F` | Find and replace in the query (the panel has a replace field) |
+| `F3` or `Ctrl+G` / `Cmd+G` | Next match; with `Shift` the previous one |
+| `Ctrl+Alt+G` / `Cmd+Alt+G` | Go to line |
 | `Ctrl+Z` / `Cmd+Z` | Undo              |
-| `Ctrl+Y` / `Cmd+Y` | Redo              |
+| `Ctrl+Y` / `Cmd+Shift+Z` | Redo        |
 | `Tab`              | Indent selection  |
 | `Shift+Tab`        | Outdent selection |
 
