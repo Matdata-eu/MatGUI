@@ -16,8 +16,11 @@ function n3TermToSparqlBinding(term: N3.Term): Parser.BindingValue {
     };
     const lang = term.language;
     if (lang) bindingVal["xml:lang"] = lang;
+    const direction = (term as { direction?: string }).direction;
+    if (lang && direction) bindingVal["its:dir"] = direction;
+    // As in SPARQL JSON results: a language-tagged literal has no datatype (rdf:langString, rdf:dirLangString)
     const type = term.datatypeString;
-    if (type) bindingVal.datatype = type;
+    if (type && !lang) bindingVal.datatype = type;
 
     return bindingVal;
   }

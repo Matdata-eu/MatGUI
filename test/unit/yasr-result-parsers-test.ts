@@ -6,6 +6,7 @@ import SparqlTsvParser from "../../packages/yasr/src/parsers/tsv.js";
 import SparqlJsonParser from "../../packages/yasr/src/parsers/json.js";
 import SparqlXmlParser from "../../packages/yasr/src/parsers/xml.js";
 import Parser from "../../packages/yasr/src/parsers/index.js";
+import { serializeRdf } from "../../packages/yasr/src/rdfExport/index.js";
 
 const expect = chai.expect;
 const XSD = "http://www.w3.org/2001/XMLSchema#";
@@ -105,6 +106,41 @@ describe("SPARQL result parsers", () => {
       const binding = json.results!.bindings[0];
       expect(binding.t.value).to.equal(`<<( <http://ex.org/a> <http://ex.org/b> "1"^^<${XSD}integer> )>>`);
       expect(binding.l).to.deep.equal({ type: "literal", value: "hallo", "xml:lang": "nl" });
+    });
+  });
+
+  describe("Turtle with RDF 1.2 triple terms", () => {
+    const turtle = `@prefix ex: <http://ex.org/> .
+ex:r ex:reifies <<( ex:a ex:b "x"@en )>> .
+<< ex:a ex:b ex:c >> ex:source ex:d .
+ex:s ex:label "hallo"@nl--ltr .
+`;
+    const parse = () => new Parser({ data: turtle, contentType: "text/turtle", status: 200 });
+
+    it("shows a triple term as text, with its parts", () => {
+      const bindings = parse().getBindings()!;
+      expect(bindings).to.have.length(4);
+      const tripleTerm = bindings.find((b) => b.subject.value === "http://ex.org/r")!;
+      expect(tripleTerm.object.value).to.equal('<<( <http://ex.org/a> <http://ex.org/b> "x"@en )>>');
+      expect(tripleTerm.object.triple.object).to.deep.equal({ type: "literal", value: "x", "xml:lang": "en" });
+    });
+
+    it("reads a reified triple with a reifier, and a base direction", () => {
+      const bindings = parse().getBindings()!;
+      const reifies = bindings.filter((b) => b.predicate.value.endsWith("#reifies"));
+      expect(reifies.map((b) => b.object.value)).to.include(
+        "<<( <http://ex.org/a> <http://ex.org/b> <http://ex.org/c> )>>",
+      );
+      const label = bindings.find((b) => b.predicate.value === "http://ex.org/label")!;
+      expect(label.object).to.deep.equal({ type: "literal", value: "hallo", "xml:lang": "nl", "its:dir": "ltr" });
+    });
+
+    it("can be downloaded as Turtle and N-Triples again", () => {
+      const quads = parse().getStatements()!;
+      const nt = serializeRdf(quads, "ntriples");
+      expect(nt).to.contain('<<( <http://ex.org/a> <http://ex.org/b> "x"@en )>>');
+      const again = new Parser({ data: serializeRdf(quads, "turtle"), contentType: "text/turtle", status: 200 });
+      expect(again.getBindings()).to.have.length(4);
     });
   });
 

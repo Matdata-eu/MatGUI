@@ -19,6 +19,8 @@ namespace Parser {
     type: "uri" | "literal" | "typed-literal" | "bnode";
     datatype?: string;
     "xml:lang"?: string;
+    /** RDF 1.2 base direction of a language-tagged literal ("ltr" or "rtl") */
+    "its:dir"?: string;
     /** For an RDF 1.2 triple term: its subject, predicate and object. `value` then holds its text, `<<( s p o )>>` */
     triple?: any;
   }

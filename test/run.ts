@@ -19,6 +19,7 @@ import "./whats-new-browser.js";
 import "./share-link-browser.js";
 import "./web-workspace-browser.js";
 import "./rdf-download-browser.js";
+import "./rdf12-turtle-browser.js";
 import "./no-rows-browser.js";
 import "./configured-credentials-browser.js";
 
