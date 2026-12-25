@@ -2166,6 +2166,14 @@ When several features lie under your click (two rows with the same point, a poin
 
 A click on a single feature opens its popup directly, as before. Embedders can switch the list off with the geo plugin option `pickOverlapping: false`.
 
+**Using the map with the keyboard:**
+
+- Tab to the map, then use the arrow keys to pan and **+** / **-** to zoom.
+- Keep pressing Tab to go through the features in the current view. A screen reader reads each one by its label, geometry column and type. Features outside the view are skipped: pan or zoom to reach them.
+- With more than 100 features in view, Tab skips the features. Zoom in, or use the Table view. The first Tab stop, **Skip the map features**, jumps straight to the map controls.
+- **Enter** opens the feature's popup and moves focus into it. **Ctrl+Enter** (Cmd+Enter on macOS) describes the feature.
+- **Escape** closes a popup and takes you back to the feature.
+
 ---
 
 **Describing Entities:**
