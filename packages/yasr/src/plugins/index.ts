@@ -19,8 +19,10 @@ export interface Plugin<Opts = any> {
  * `new PluginClass(yasr)`.
  */
 export interface PluginConstructor {
-  // `options` is left out: plugins may keep it private
-  new (yasr: any, ...args: any[]): Omit<Plugin<any>, "options">;
+  // `options` is left out: plugins may keep it private. `priority` may be a static member of the class instead
+  new (yasr: any, ...args: any[]): Omit<Plugin<any>, "options" | "priority"> & { priority?: number };
+  /** Priority of the plugin, when its instances have none */
+  priority?: number;
   /** Default options of the plugin, merged with `plugins.<name>` of the Yasr configuration */
   defaults?: any;
 }
