@@ -239,7 +239,7 @@ LIMIT 10
 
 Matgui automatically saves:
 
-- Your queries in local storage
+- Your queries in local storage, shortly after you stop typing and when you close or reload the page
 - Tab configurations
 - User preferences (theme, layout, etc.)
 
@@ -431,11 +431,11 @@ The endpoint picker shows the label of the current endpoint (when it has one) fo
 - **Endpoints**: the endpoints you used before, filtered while you type. Hover an entry and click × to remove it from your history
 - **Manage endpoints**: opens the **Endpoints** section of the settings
 
-Type a URL and press `Enter` to use an endpoint that is not in the list. Press `Esc` to close the dropdown without changing anything.
+Type a URL and press `Enter` to use an endpoint that is not in the list; clicking elsewhere (for example **Run**) uses the typed URL too. An address without `https://`, such as `dbpedia.org/sparql`, gets it added (`http://` for `localhost`). Text that is not a URL picks the endpoint it matches when exactly one does; otherwise the picker says why it can't use the text. Press `Esc` to close the dropdown without changing anything, or clear the field to keep the current endpoint.
 
 ### Run and Stop
 
-**Run** sits at the right of the card head and shows the shortcut (`Ctrl ↵`, or `⌘ ↵` on a Mac). While a query runs, the button turns into **Stop**: click it to cancel the request. When the query contains a syntax error, the play icon is replaced by an amber warning icon and the tooltip says so; you can still run the query.
+**Run** sits at the right of the card head and shows the shortcut (`Ctrl ↵`, or `⌘ ↵` on a Mac). While a query runs, the button turns into **Stop**: click it to cancel the request. MatGUI says "Query stopped" and keeps the previous result on screen. When the query contains a syntax error, the play icon is replaced by an amber warning icon and the tooltip says so; you can still run the query.
 
 ### Insert Menu
 
@@ -1176,7 +1176,7 @@ Changes apply at once: there is no Save button. The footer shows **Saved** after
 **General:**
 
 - **Appearance**: the theme (Light, Dark or System) and the editor theme for light and for dark mode
-- **Requests**: the request method (POST or GET), the results format (Accept header of SELECT and ASK queries), the graph format (Accept header of CONSTRUCT and DESCRIBE queries) and custom HTTP headers. These apply to every tab, including tabs you open later
+- **Requests**: the request method (POST or GET), the results format (Accept header of SELECT and ASK queries; with CSV or TSV, ASK queries still ask for JSON first, as those formats have no standard form for a yes/no answer), the graph format (Accept header of CONSTRUCT and DESCRIBE queries) and custom HTTP headers. These apply to every tab, including tabs you open later
 - **Before running a query**: format the query, check CONSTRUCT variables, and show IRI information on hover (see [IRI Hover Info](#iri-hover-info))
 
 **Endpoints:**

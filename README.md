@@ -158,6 +158,7 @@ For detailed installation instructions and usage examples, see the **[Developer 
 <!DOCTYPE html>
 <html>
 <head>
+  <meta charset="utf-8" />
   <link rel="stylesheet" href="https://unpkg.com/@matdata/yasgui/build/yasgui.min.css" />
 </head>
 <body>

@@ -20,7 +20,7 @@ export interface BuiltPatterns {
   prefixes: { [prefix: string]: string };
 }
 
-const LOCAL_NAME = /^[A-Za-z_À-￿0-9]([A-Za-z_À-￿0-9.-]*[A-Za-z_À-￿0-9-])?$/;
+const LOCAL_NAME = /^[A-Za-z_\u00C0-\uFFFF0-9]([A-Za-z_\u00C0-\uFFFF0-9.-]*[A-Za-z_\u00C0-\uFFFF0-9-])?$/;
 
 export function localName(iri: string): string {
   return iri.substring(Math.max(iri.lastIndexOf("#"), iri.lastIndexOf("/")) + 1);
