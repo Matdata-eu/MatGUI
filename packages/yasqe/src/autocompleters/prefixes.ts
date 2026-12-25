@@ -1,4 +1,5 @@
 import * as Autocompleter from "./";
+import { isPunctuationToken } from "../tokenUtils";
 import { sortBy } from "lodash-es";
 import bundledPrefixes from "../prefixes.json";
 var tokenTypes: { [id: string]: "prefixed" | "var" } = {
@@ -34,12 +35,8 @@ var conf: Autocompleter.CompleterConfig = {
             lastNonWsTokenString !== "PREFIX" &&
             (previousToken.type == "ws" ||
               previousToken.type == null ||
-              (previousToken.type === "punc" &&
-                (previousToken.string === "|" ||
-                  previousToken.string === "/" ||
-                  previousToken.string == "^^" ||
-                  previousToken.string == "{" ||
-                  previousToken.string === "(")))
+              // right after punctuation, such as `/`, `|`, `^`, `^^`, `!`, `;`, `,`, `=`, `(`, `{` or `[`
+              isPunctuationToken(previousToken.type))
           ) {
             // check whether it isn't defined already (saves us from looping
             // through the array)

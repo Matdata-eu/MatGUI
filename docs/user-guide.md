@@ -906,7 +906,7 @@ Ctrl+clicking on `http://dbpedia.org/resource/European_Union` automatically quer
 
 ### Class and Property Autocomplete
 
-Press `Ctrl+Space` after `a` (or `rdf:type`) to get class suggestions, or in the position of a property to get property suggestions. MatGUI suggests:
+Press `Ctrl+Space` after `a`, `rdf:type`, `rdfs:domain` or `rdfs:range` to get class suggestions, or in the position of a property to get property suggestions (also before you type anything there). MatGUI suggests:
 
 1. **Used in this endpoint**: the classes and properties the endpoint of the tab actually uses, most used first, with the number of instances (classes) or triples (properties) next to them. This also covers vocabularies that are not registered anywhere, such as railML 3, the ERA ontology or your own ontologies.
 2. **Linked Open Vocabularies**: matching classes and properties of the most used vocabularies in [LOV](https://lov.linkeddata.es/dataset/lov/). MatGUI ships this list, so no request is made to LOV while you type. Terms that the endpoint already suggested are not repeated, and a term is inserted as a prefixed name with its `PREFIX` when LOV knows the vocabulary's preferred prefix. The ERA ontology (`era:`), railML 3 (`railml:`), RailTopoModel (`rtm:`) and the SPARQL Anything vocabularies (`fx:`, `fxe:`, see below) are always included, even though they are not in LOV.
@@ -1177,7 +1177,7 @@ Changes apply at once: there is no Save button. The footer shows **Saved** after
 
 - **Appearance**: the theme (Light, Dark or System) and the editor theme for light and for dark mode
 - **Requests**: the request method (POST or GET), the results format (Accept header of SELECT and ASK queries; with CSV or TSV, ASK queries still ask for JSON first, as those formats have no standard form for a yes/no answer), the graph format (Accept header of CONSTRUCT and DESCRIBE queries) and custom HTTP headers. These apply to every tab, including tabs you open later
-- **Before running a query**: format the query, check CONSTRUCT variables, and show IRI information on hover (see [IRI Hover Info](#iri-hover-info))
+- **Before running a query**: format the query, check CONSTRUCT variables, and show IRI information on hover (see [IRI Hover Info](#iri-hover-info)). Formatting before a run only changes a query you edited since it was opened, keeps the cursor where it was, and leaves a query the formatter can't read as it is (the Format button still falls back to the legacy formatter)
 
 **Endpoints:**
 
