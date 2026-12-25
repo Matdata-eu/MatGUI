@@ -425,13 +425,15 @@ The editor and the results share the card, separated by a thin line with a grip 
 
 ### Endpoint Picker
 
-The endpoint picker shows the label of the current endpoint (when it has one) followed by its URL. Click it, or tab to it and start typing, to open the endpoint dropdown:
+The endpoint picker shows the label of the current endpoint (when it has one) followed by its URL. Click or tap it, or tab to it and press `↓` or start typing, to open the endpoint dropdown:
 
 - **Quick switch**: your favourite endpoints, one click away. This group lists the endpoint buttons configured by the site (that you did not disable) and the endpoints you marked **Show as button** in the settings. The current endpoint is highlighted
-- **Endpoints**: the endpoints you used before, filtered while you type. Hover an entry and click × to remove it from your history
+- **Endpoints**: the endpoints you used before, filtered while you type. Hover an entry and click × to remove it from your history (with the keyboard: highlight it and press `Delete`)
 - **Manage endpoints**: opens the **Endpoints** section of the settings
 
 Type a URL and press `Enter` to use an endpoint that is not in the list; clicking elsewhere (for example **Run**) uses the typed URL too. An address without `https://`, such as `dbpedia.org/sparql`, gets it added (`http://` for `localhost`). Text that is not a URL picks the endpoint it matches when exactly one does; otherwise the picker says why it can't use the text. Press `Esc` to close the dropdown without changing anything, or clear the field to keep the current endpoint.
+
+With the keyboard, `↓` and `↑` move through all entries of the dropdown and `Enter` uses the highlighted one; the focus stays in the field, and `Tab` moves on to the next control instead of through the list. Screen readers announce the field as a combo box with a list of endpoints. On a phone the dropdown opens below the field across the width of the screen.
 
 ### Run and Stop
 
