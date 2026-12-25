@@ -2345,7 +2345,7 @@ The chart's controls sit in the shared toolbar under the results header:
 | **Values** / **Size** | Numeric column(s) to plot (pie, donut and histogram use one) |
 | **Series** | Column whose values split the data into series |
 
-The **View settings** menu at the far right of the toolbar has **Automatic chart** (go back to the automatic chart) and **Download PNG** / **Download SVG**. It also has **Shorten IRIs with prefixes** (on by default): IRIs without a label column show as prefixed names, using the prefixes from your query and a few well-known ones such as `wd:` and `rdfs:`. Turn it off to see full IRIs. This setting arrives with the next chart plugin release.
+The **View settings** menu at the far right of the toolbar has **Automatic chart** (go back to the automatic chart) and **Download PNG** / **Download SVG**. It also has **Shorten IRIs with prefixes** (on by default): IRIs without a label column show as prefixed names, using the prefixes from your query and a few well-known ones such as `wd:` and `rdfs:`. Turn it off to see full IRIs.
 
 Your choices are saved per tab. When the query returns other variables, the chart starts again from the automatic choice. The download button in the results header also saves the chart as PNG.
 
@@ -2353,7 +2353,7 @@ Your choices are saved per tab. When the query returns other variables, the char
 
 - IRIs are shown with their label when the query returns a label column named after them (`?line` with `?lineLabel`, `?line_label` or `?lineName`), otherwise as prefixed names.
 - Hover a bar, slice or point to see its value and full IRI.
-- **Ctrl+click** (Cmd+click on macOS) a bar, slice or point to show the triples of its IRI in the [describe panel](#describing-a-resource), like in the Table, Geo and Graph plugins. **Ctrl+Shift+click** shows the triples where the IRI is the object.
+- **Ctrl+click** (Cmd+click on macOS) a bar, slice or point to show the triples of its IRI in the [describe panel](#describing-a-resource), like in the Table, Geo and Graph plugins. **Ctrl+Shift+click** shows the triples where the IRI is the object. Hosts that can't show triples (legacy YASGUI) leave this hint out of the tooltip.
 
 **Good to know:**
 
@@ -2361,6 +2361,8 @@ Your choices are saved per tab. When the query returns other variables, the char
 - Long category axes get a zoom slider.
 - At most 5,000 rows are plotted; a note says when results are cut.
 - The chart follows the light and dark theme.
+- Screen readers read the chart as an image with a description of its data (chart type, columns and values).
+- **Escape** closes the open **Values** list and returns focus to its button.
 
 ---
 
@@ -2407,11 +2409,14 @@ Virtuoso, Jena Fuseki, Oxigraph, RDF4J and Comunica publish no plan over the SPA
 
 Each operation of the plan can be folded. **Expand all**, **Collapse all** and **Copy** act on the whole tree; **Download** in the results header saves the plan and the algebra as a text file. The algebra's **Copy** gives the s-expression notation used by Apache Jena ARQ and the SPARQL specification, handy for issues and documentation.
 
+**Keyboard:** the plan tree and the algebra tree are each one tab stop. Use **Up** and **Down** to move between rows, **Right** to expand a row or go to its first child, **Left** to collapse it or go to its parent, **Home** and **End** for the first and last row, and **Enter** or **Space** to fold or unfold a row.
+
 ---
 
 **Good to know:**
 
 - The plan request is a second, separate request. Your results are never changed by it, and when it fails (unsupported engine, authentication, CORS) only the plan section says so.
+- Triple terms (SPARQL 1.2) are shown with their delimiters in the algebra, e.g. `extend ?t := <<( ex:a ex:b "x"@en )>>`.
 - QLever answers the plan request from its result cache, so operations that were already cached show their original times in their details.
 - The GraphDB plan is asked with the `onto:explain` pseudo graph. RDF4J shares GraphDB's URL layout but has no explain, so the request fails there.
 
