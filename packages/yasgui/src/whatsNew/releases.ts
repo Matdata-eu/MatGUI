@@ -34,6 +34,7 @@ export const releases: Release[] = [
       n(
         "Keyboard: the endpoint list, tab menu, dialogs, splitters and the table, map, graph and explain views can all be used without a mouse",
       ),
+      n("Settings: switch off the LOV lookup on IRI hover, for private vocabularies"),
       n("Ctrl+K: Save query, Save as .rq file, New tab, Close tab and Reopen closed tab"),
       n("Saving with only read-only workspaces offers Add workspace and Save as .rq file"),
       i("Endpoint picker: clicking elsewhere uses the address you typed, and text that is not an address is refused"),
