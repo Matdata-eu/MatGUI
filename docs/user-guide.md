@@ -2200,6 +2200,14 @@ When several features lie under your click (two rows with the same point, a poin
 
 A click on a single feature opens its popup directly, as before. Embedders can switch the list off with the geo plugin option `pickOverlapping: false`.
 
+**Using the map with the keyboard:**
+
+- Tab to the map, then use the arrow keys to pan and **+** / **-** to zoom.
+- Keep pressing Tab to go through the features in the current view. A screen reader reads each one by its label, geometry column and type. Features outside the view are skipped: pan or zoom to reach them.
+- With more than 100 features in view, Tab skips the features. Zoom in, or use the Table view. The first Tab stop, **Skip the map features**, jumps straight to the map controls.
+- **Enter** opens the feature's popup and moves focus into it. **Ctrl+Enter** (Cmd+Enter on macOS) describes the feature.
+- **Escape** closes a popup and takes you back to the feature.
+
 ---
 
 **Describing Entities:**
@@ -2306,8 +2314,10 @@ The plugin handles coordinate reference systems automatically:
 
 - **Plain WKT / CRS84**: coordinates are in lon/lat order.
 - **`SRID=4326;` EWKT prefix**: lon/lat order.
-- **EPSG:4326 URI prefix** (e.g. `<http://www.opengis.net/def/crs/EPSG/0/4326>`): lat/lon authority order — the plugin swaps the coordinates automatically for correct display.
+- **EPSG URI or URN of a geographic CRS** (e.g. `<http://www.opengis.net/def/crs/EPSG/0/4326>`, ETRS89 `EPSG/0/4258`, NAD83 `EPSG/0/4269`): lat/lon authority order. The plugin swaps the coordinates automatically for correct display.
 - **Other projected CRS** (e.g. Belgian Lambert, RD New, ETRS89-LCC): reprojected on the fly; no manual configuration needed for common systems.
+
+**Unreadable geometries:** when some rows hold a value the map can't read (text in a WKT literal, a `CIRCULARSTRING`, a string without a geometry datatype), a notice over the map says how many rows of which column were skipped, with an example value. Dismiss it with its close button.
 
 ---
 
@@ -2316,8 +2326,8 @@ The plugin handles coordinate reference systems automatically:
 | Symptom | What to check |
 |---|---|
 | Geo tab does not appear | Verify the query returns a geometry binding or `?lat`/`?lon` columns. |
-| Map is empty after switching to Geo | Open the Table tab to confirm the query returned data. Check that geometry literals use a recognized datatype. |
-| Features appear in the wrong location | Check the coordinate order. WKT from a GeoSPARQL endpoint using EPSG:4326 URI CRS is in lat/lon order, not lon/lat. |
+| Map is empty after switching to Geo | Open the Table tab to confirm the query returned data. Check that geometry literals use a recognized datatype; a notice over the map names the rows it could not read. |
+| Features appear in the wrong location | Check the coordinate order. WKT with the EPSG URI of a geographic CRS (4326, 4258, ...) is in lat/lon order, not lon/lat. |
 | Popup shows raw IRI instead of a label | Add a `?wktLabel` binding to your query for a human-readable popup. |
 | Time slider not visible | Ensure your query includes a variable named `?time`, `?date`, or another recognized temporal binding. |
 | PNG export is blank or missing basemap tiles | Most tile providers block cross-origin rendering. Switch to the OpenStreetMap basemap before exporting. |

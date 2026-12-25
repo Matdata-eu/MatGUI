@@ -4116,29 +4116,30 @@ npm install @matdata/yasgui-geo-plugin
 ```
 
 ```javascript
-import Yasr from '@matdata/yasr';
+import Yasr from '@matdata/yasr';            // standalone Yasr
+// or: import Yasgui from '@zazuko/yasgui'; and use Yasgui.Yasr
 import GeoPlugin from '@matdata/yasgui-geo-plugin';
 
 Yasr.registerPlugin('Geo', GeoPlugin);
 ```
 
+The plugin imports its CSS and Leaflet, which need a browser. In a server-rendered framework, load it on the client only (for example with a dynamic `import()`).
+
 **CDN (IIFE bundle, legacy yasgui):**
 
-The release ships a minified IIFE bundle. Include Leaflet first, then the bundle:
+The package ships a minified IIFE bundle with Leaflet included, and its stylesheet:
 
 ```html
 <!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
-  <!-- Leaflet -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <!-- Legacy yasgui (Zazuko) -->
-  <link rel="stylesheet" href="https://unpkg.com/@zazuko/yasgui/build/yasgui.min.css" />
-  <script src="https://unpkg.com/@zazuko/yasgui/build/yasgui.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@zazuko/yasgui@4.6.2/build/yasgui.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@zazuko/yasgui@4.6.2/build/yasgui.min.js"></script>
   <!-- Geo Plugin -->
-  <script src="https://unpkg.com/@matdata/yasgui-geo-plugin/dist/yasgui-geo-plugin.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@matdata/yasgui-geo-plugin/dist/yasgui-geo-plugin.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@matdata/yasgui-geo-plugin/dist/yasgui-geo-plugin.min.js"></script>
 </head>
 <body>
   <div id="yasgui" style="height:600px"></div>
@@ -4147,6 +4148,7 @@ The release ships a minified IIFE bundle. Include Leaflet first, then the bundle
     Yasgui.Yasr.registerPlugin('Geo', GeoPlugin);
     const yasgui = new Yasgui(document.getElementById('yasgui'), {
       requestConfig: { endpoint: 'https://dbpedia.org/sparql' },
+      yasr: { pluginOrder: ['table', 'response', 'Geo'], defaultPlugin: 'Geo' },
     });
   </script>
 </body>
@@ -4155,14 +4157,14 @@ The release ships a minified IIFE bundle. Include Leaflet first, then the bundle
 
 ### Quick Configuration
 
-The plugin reads its options under the name it is registered with, `Geo` in MatGUI. Set them on the Yasr defaults before creating the instance (geo plugin 1.4.1 and older read them under `geo` instead):
+The plugin reads its options under the name it is registered with, `Geo` in MatGUI. Set them on the Yasr defaults before creating the instance; Yasgui doesn't pass `yasr.plugins` from the `new Yasgui()` config on to the results of each tab:
 
 ```javascript
 import Yasgui from '@matdata/yasgui';
 
 Object.assign(Yasgui.Yasr.defaults.plugins.Geo, {
   defaultColor: '#ff5722',
-  defaultBasemap: 'CartoDB Voyager',
+  defaultBasemap: 'ESRI Light Gray',
   initialView: { center: [50.85, 4.35], zoom: 8 },
   maxZoom: 18,
   clustering: true,
@@ -4173,6 +4175,8 @@ Yasgui.Yasr.defaults.defaultPlugin = 'Geo';
 
 const yasgui = new Yasgui(document.getElementById('yasgui'));
 ```
+
+Geo plugin 1.5.0 and later read the options under the registered name; older versions read them under `geo`, which 1.5.0 still honours.
 
 ### Key Features
 
@@ -4191,7 +4195,7 @@ const yasgui = new Yasgui(document.getElementById('yasgui'));
 - **Coordinate readout** and **distance measure** tool
 - **Dark-mode-aware** default basemap
 - **Safe popups**: bindings rendered via DOM APIs (no XSS), IRI linkification, inline image previews
-- **Accessibility**: keyboard-focusable popups, semantic buttons, ARIA-labeled plugin icon
+- **Keyboard and screen readers**: the map is a named region, features in view are named tab stops (up to 100, with a skip link), Enter opens a feature and Ctrl+Enter describes it, Escape closes a popup and returns to the feature
 - **TypeScript declarations** included
 
 ### Options Reference
@@ -4202,11 +4206,11 @@ const yasgui = new Yasgui(document.getElementById('yasgui'));
 | `defaultBasemap` | `string` | `'openStreetMap'` | Name of the basemap to activate on startup. Must match a key in `basemaps`. |
 | `initialView` | `{ center: [lat, lon], zoom: number }` | Belgium @ 5 | Map center and zoom when no features are present. |
 | `maxZoom` | `number` | `14` | Upper bound applied when auto-fitting bounds to features. |
-| `minHeight` | `number` (px) | `500` | Minimum height of the map container. |
+| `minHeight` | `number` (px) | `500` | Minimum height of the map container. In a host with the plugin toolbar (MatGUI) the map fills the results pane instead, and `minHeight` only applies when set. |
 | `latLonAutoDetect` | `boolean` | `true` | Auto-detect numeric lat/lon column pairs and synthesize a WKT POINT column. |
 | `basemaps` | `{ [name]: L.TileLayer }` | built-in | Replace the bundled basemap dictionary entirely. |
-| `clustering` | `boolean` | `false` | Enable marker clustering via `leaflet.markercluster`. |
-| `clusteringThreshold` | `number` | `100` | Minimum feature count before clustering activates. |
+| `clustering` | `boolean` | `true` | Enable marker clustering via `leaflet.markercluster`. |
+| `clusterMinPoints` | `number` | `50` | Minimum point count before clustering activates. |
 | `heatmap` | `boolean` | `false` | Render points as a heatmap via `leaflet.heat` instead of markers. |
 | `styleControl` | `boolean` | `true` | Show the compact style control panel. |
 | `styleStorageKey` | `string \| null` | query hash | Override the localStorage key used to persist style-control values. |
@@ -4217,7 +4221,7 @@ const yasgui = new Yasgui(document.getElementById('yasgui'));
 | `timeSlider` | `boolean` | `true` | Show a temporal slider when rows contain time/date-like bindings. |
 | `timeBindingNames` | `string[] \| null` | common names | Override recognized temporal binding names. Defaults: `time`, `date`, `datetime`, `timestamp`, `start`, `startDate`. |
 | `timeMode` | `'cumulative' \| 'instant'` | `'cumulative'` | Show all features up to the selected time (`cumulative`) or only features at the exact selected time (`instant`). |
-| `permalink` | `boolean` | `false` | Persist center, zoom, basemap and visible geometry columns in the URL hash. |
+| `permalink` | `boolean` | `true` | Persist center, zoom, basemap and visible geometry columns in the URL hash. |
 | `exportControl` | `boolean` | `true` | Show the Export control on the map. |
 | `drawing` | `boolean` | `true` | Enable rectangle/polygon drawing tools and spatial filter output. |
 
@@ -4250,7 +4254,7 @@ The plugin follows GeoSPARQL coordinate-order semantics:
 
 - **No CRS specified**: lon/lat order (CRS84 / plain WKT convention)
 - **`SRID=4326;` prefix (EWKT)**: lon/lat order
-- **`<http://www.opengis.net/def/crs/EPSG/0/4326>` URI prefix**: authority lat/lon order — coordinates are automatically swapped before Leaflet rendering
+- **EPSG URI or URN of a geographic CRS** (`<http://www.opengis.net/def/crs/EPSG/0/4326>`, ETRS89 `4258`, NAD83 `4269`, ...): authority lat/lon order. Coordinates are swapped automatically before Leaflet rendering. Projected systems keep their x/y order.
 - **`<http://www.opengis.net/def/crs/OGC/1.3/CRS84>` URI prefix**: lon/lat order
 
 **Embedded SRIDs** (no network request required):
@@ -4308,22 +4312,16 @@ Configure via the `timeSlider`, `timeMode`, and `timeBindingNames` options.
 **Marker clustering** groups nearby points into cluster markers at lower zoom levels, reducing visual clutter for large point datasets:
 
 ```javascript
-const yasgui = new Yasgui(el, {
-  yasr: {
-    plugins: {
-      geo: {
-        clustering: true,
-        clusteringThreshold: 50,  // activate when > 50 points
-      },
-    },
-  },
+Object.assign(Yasgui.Yasr.defaults.plugins.Geo, {
+  clustering: true,
+  clusterMinPoints: 50,  // activate from 50 points
 });
 ```
 
 **Heatmap** renders point intensity as a color gradient. Clustering and heatmap are mutually exclusive — heatmap takes precedence when both are enabled:
 
 ```javascript
-geo: { heatmap: true }
+Yasgui.Yasr.defaults.plugins.Geo.heatmap = true;
 ```
 
 ### Permalink Support
@@ -4418,6 +4416,7 @@ SELECT ?name ?wkt ?date WHERE {
 - Check that geometry literals use a [supported datatype](#supported-geometry-types).
 - For `geo:wktLiteral` with a CRS URI prefix, verify the coordinate order matches the CRS specification.
 - Switch to the **Table** or **Response** tab to confirm the query returns data.
+- A notice over the map says how many rows have a geometry value that could not be read, with an example.
 
 **CRS reprojection not working:**
 - Verify the SRID number in your WKT CRS prefix is correct.
