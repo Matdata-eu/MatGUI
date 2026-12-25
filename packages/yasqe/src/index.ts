@@ -132,7 +132,11 @@ export class Yasqe extends EditorFacade {
   private loadedValue: string | undefined;
   public queryValid = true;
   /** The first syntax error of the query, set by [[checkSyntax]] (undefined when the query is valid) */
-  public syntaxError: { line: number; message: string } | undefined;
+  /**
+   * The first problem of the query: a syntax error, a query that ends too early ("incomplete"),
+   * or an empty query. Undefined when the query is valid.
+   */
+  public syntaxError: { line: number; message: string; kind?: "error" | "incomplete" | "empty" } | undefined;
   public lastQueryDuration: number | undefined;
   private req: Request | undefined;
   private abortController: AbortController | undefined;
@@ -1874,6 +1878,7 @@ export class Yasqe extends EditorFacade {
             (state.possibleCurrent && state.possibleCurrent.length > 0
               ? "This line is invalid. Expected: " + state.possibleCurrent.join(", ")
               : "Syntax error"),
+          kind: "error",
         };
 
         // Also change run button to show error state
@@ -1929,7 +1934,7 @@ export class Yasqe extends EditorFacade {
     warningEl.setAttribute("aria-label", message);
     tooltip(this, warningEl, escape(message));
     this.setGutterMarker(line, "gutterErrorBar", warningEl);
-    this.syntaxError = { line: line + 1, message };
+    this.syntaxError = { line: line + 1, message, kind: state.queryType ? "incomplete" : "empty" };
     if (this.queryBtn) {
       addClass(this.queryBtn, "query_error");
       this.queryBtn.title = message;
