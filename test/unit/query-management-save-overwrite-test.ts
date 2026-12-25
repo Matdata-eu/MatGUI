@@ -96,5 +96,7 @@ describe("Query management - save overwrite", () => {
     const saved = await sparqlSave({ currentQueryId: "folder/Query" });
     expect(saved.queryId).to.equal("folder/Query");
     expect((await backend.readQuery("folder/Query")).queryText).to.equal("SELECT 2 WHERE {}");
+    // The query IRI doesn't hold the folder: it is kept for the breadcrumbs (issue 300)
+    expect(saved.managedMetadata.folderPath).to.equal("folder");
   });
 });

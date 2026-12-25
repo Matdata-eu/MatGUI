@@ -148,6 +148,7 @@ export async function saveManagedQuery(input: SaveManagedQueryInput): Promise<Sa
     queryRef: queryRefFromId(input.backendType, resolvedQueryId),
     lastSavedVersionRef: versionRefFromTag(input.backendType, read.versionTag),
     lastSavedTextHash,
+    ...(input.backendType === "sparql" && folderId ? { folderPath: folderId } : {}),
   };
 
   return { queryId: resolvedQueryId, managedMetadata };

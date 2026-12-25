@@ -114,6 +114,13 @@
     align-items: center;
     justify-content: center;
     cursor: row-resize;
+    // Dragging with a finger moves the splitter, not the page
+    touch-action: none;
+
+    &:focus-visible {
+      outline: 2px solid var(--yasgui-focus, #044a8c);
+      outline-offset: -2px;
+    }
   }
 
   // Like MatGUI's side panel resizer: a brand-coloured line that shows on hover and while dragging

@@ -66,6 +66,9 @@ export interface Yasqe {
   off(eventName: "saveManagedQuery", handler: () => void): void;
   on(eventName: "downloadRqFile", handler: () => void): void;
   off(eventName: "downloadRqFile", handler: () => void): void;
+  /** The editor went into or out of fullscreen */
+  on(eventName: "fullscreenChange", handler: (instance: Yasqe, isFullscreen: boolean) => void): void;
+  off(eventName: "fullscreenChange", handler: (instance: Yasqe, isFullscreen: boolean) => void): void;
   on(eventName: "change", handler: (instance: Yasqe, changeObj?: any) => void): void;
   off(eventName: "change", handler: (instance: Yasqe, changeObj?: any) => void): void;
   on(eventName: "changes", handler: (instance: Yasqe) => void): void;
@@ -957,6 +960,7 @@ export class Yasqe extends EditorFacade {
       this.fullscreenBtn?.setAttribute("title", "Toggle fullscreen (F11)");
     }
     this.refresh();
+    this.emit("fullscreenChange", this.isFullscreen);
   }
   public getIsFullscreen() {
     return this.isFullscreen;
@@ -1277,20 +1281,37 @@ export class Yasqe extends EditorFacade {
     addClass(chip, "horizontalResizeChip");
     this.horizontalResizeWrapper.appendChild(chip);
     this.horizontalResizeWrapper.title = "Drag to resize, double-click to show the whole query";
-    this.horizontalResizeWrapper.addEventListener("mousedown", this.initDrag, false);
+    // A focusable splitter: drag it with a mouse, pen or finger, or move it with the arrow keys
+    this.horizontalResizeWrapper.setAttribute("role", "separator");
+    this.horizontalResizeWrapper.setAttribute("aria-orientation", "horizontal");
+    this.horizontalResizeWrapper.setAttribute("aria-label", "Resize the editor (arrow keys)");
+    this.horizontalResizeWrapper.tabIndex = 0;
+    this.horizontalResizeWrapper.addEventListener("pointerdown", this.initDrag, false);
+    this.horizontalResizeWrapper.addEventListener("keydown", this.handleResizerKeydown);
     this.horizontalResizeWrapper.addEventListener("dblclick", this.expandEditor);
     this.rootEl.appendChild(this.horizontalResizeWrapper);
   }
   // Pointer position and editor height when the drag started: the editor grows or shrinks by exactly
   // as much as the pointer moves, so it doesn't jump on the first move
   private dragStart?: { y: number; height: number };
-  private initDrag = (event: MouseEvent) => {
+  private initDrag = (event: PointerEvent) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     // Don't select text while dragging
     event.preventDefault();
     this.dragStart = { y: event.clientY, height: this.getWrapperElement().getBoundingClientRect().height };
     addClass(this.horizontalResizeWrapper, "resizing");
-    document.documentElement.addEventListener("mousemove", this.doDrag, false);
-    document.documentElement.addEventListener("mouseup", this.stopDrag, false);
+    document.documentElement.addEventListener("pointermove", this.doDrag, false);
+    document.documentElement.addEventListener("pointerup", this.stopDrag, false);
+    document.documentElement.addEventListener("pointercancel", this.stopDrag, false);
+  };
+  /** Arrow up/down make the editor smaller/larger (Shift: in larger steps) */
+  private handleResizerKeydown = (event: KeyboardEvent) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const step = (event.shiftKey ? 100 : 20) * (event.key === "ArrowUp" ? -1 : 1);
+    const height = this.getWrapperElement().getBoundingClientRect().height + step;
+    this.getWrapperElement().style.height = Math.max(60, Math.round(height)) + "px";
+    this.finishResize();
   };
   private calculateDragOffset(event: MouseEvent, rootEl: HTMLElement) {
     let parentOffset = 0;
@@ -1304,7 +1325,7 @@ export class Yasqe extends EditorFacade {
     }
     return event.clientY - parentOffset - this.rootEl.offsetTop + scrollOffset;
   }
-  private doDrag = (event: MouseEvent) => {
+  private doDrag = (event: PointerEvent) => {
     const height = this.dragStart
       ? this.dragStart.height + event.clientY - this.dragStart.y
       : this.calculateDragOffset(event, this.rootEl);
@@ -1313,8 +1334,13 @@ export class Yasqe extends EditorFacade {
   private stopDrag = () => {
     removeClass(this.horizontalResizeWrapper, "resizing");
     this.dragStart = undefined;
-    document.documentElement.removeEventListener("mousemove", this.doDrag, false);
-    document.documentElement.removeEventListener("mouseup", this.stopDrag, false);
+    document.documentElement.removeEventListener("pointermove", this.doDrag, false);
+    document.documentElement.removeEventListener("pointerup", this.stopDrag, false);
+    document.documentElement.removeEventListener("pointercancel", this.stopDrag, false);
+    this.finishResize();
+  };
+  /** Store the new height and redraw, after a drag or a key press on the splitter */
+  private finishResize() {
     this.emit("resize", this.getWrapperElement().style.height);
     if (this.getStorageId() && this.persistentConfig) {
       // If there is no storage id there is no persistency wanted
@@ -1327,7 +1353,7 @@ export class Yasqe extends EditorFacade {
     if (this.snippetsResizeHandler) {
       this.snippetsResizeHandler();
     }
-  };
+  }
   public duplicateLine() {
     const cur = this.getDoc().getCursor();
     if (cur) {
@@ -2270,7 +2296,11 @@ export class Yasqe extends EditorFacade {
     hideTooltip(this);
     this.closeMapPopupHandler?.();
     this.unregisterEventListeners();
-    this.horizontalResizeWrapper?.removeEventListener("mousedown", this.initDrag, false);
+    this.horizontalResizeWrapper?.removeEventListener("pointerdown", this.initDrag, false);
+    this.horizontalResizeWrapper?.removeEventListener("keydown", this.handleResizerKeydown);
+    document.documentElement.removeEventListener("pointermove", this.doDrag, false);
+    document.documentElement.removeEventListener("pointerup", this.stopDrag, false);
+    document.documentElement.removeEventListener("pointercancel", this.stopDrag, false);
     this.horizontalResizeWrapper?.removeEventListener("dblclick", this.expandEditor);
     if (this.snippetsClickHandler) {
       document.removeEventListener("click", this.snippetsClickHandler);

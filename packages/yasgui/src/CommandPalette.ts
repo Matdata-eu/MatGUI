@@ -206,7 +206,7 @@ export default class CommandPalette {
             label: query.label,
             detail: [workspace.label, ...query.folders].join(" / "),
             icon: "fileText",
-            run: () => this.yasgui.queryBrowser.openQuery(workspace.id, query.id, query.label),
+            run: () => this.yasgui.queryBrowser.openQuery(workspace.id, query.id, query.label, query.folders.join("/")),
           }));
         } catch {
           // A workspace that can't be read (offline, no access) just has no results
@@ -352,6 +352,35 @@ export default class CommandPalette {
       },
       {
         section: "commands",
+        label: "Save query",
+        keys: `${mod} S`,
+        icon: "save",
+        keywords: "store workspace managed",
+        run: () => void tab()?.saveManagedQueryOrSaveAsManagedQuery(),
+      },
+      {
+        section: "commands",
+        label: "Save as .rq file",
+        icon: "fileDown",
+        keywords: "download export save query file",
+        run: () => void tab()?.downloadAsRqFile(),
+      },
+      {
+        section: "commands",
+        label: "New tab",
+        icon: "plus",
+        keywords: "add query open",
+        run: () => void yasgui.addTab(true),
+      },
+      {
+        section: "commands",
+        label: "Close tab",
+        icon: "x",
+        keywords: "remove query",
+        run: () => tab()?.close(),
+      },
+      {
+        section: "commands",
         label: "Toggle side panel",
         keys: `${mod} B`,
         icon: "panelLeft",
@@ -372,11 +401,18 @@ export default class CommandPalette {
         run: () => tab()?.toggleQueryHidden(),
       },
     );
+    if (yasgui.persistentConfig.hasLastClosedTab()) {
+      commands.push({
+        section: "commands",
+        label: "Reopen closed tab",
+        icon: "refresh",
+        keywords: "undo close restore tab",
+        run: () => yasgui.restoreLastTab(),
+      });
+    }
     const tools: Array<[string, string, IconName, string]> = [
       [".yasqe_formatButton", "Format query", "alignLeft", "beautify indent"],
       [".yasqe_share", "Share query", "share", "link url copy"],
-      [".yasqe_saveManagedButton", "Save query to a workspace", "save", "store"],
-      [".yasqe_saveRqButton", "Download query", "fileDown", "export rq file"],
       [".yasqe_fullscreenButton", "Toggle full screen editor", "maximize", "fullscreen"],
     ];
     for (const [selector, label, iconName, keywords] of tools) {
