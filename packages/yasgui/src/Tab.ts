@@ -985,8 +985,20 @@ export class Tab extends EventEmitter {
     const running = !!yasqe?.isQueryRunning();
     const invalid = !!yasqe && !yasqe.queryValid;
     const disabledReason = yasqe?.config.queryingDisabled;
+    const problem = invalid ? yasqe?.syntaxError : undefined;
+    const invalidTitle =
+      problem?.kind === "empty"
+        ? "The query is empty"
+        : problem?.kind === "incomplete"
+          ? `${problem.message}. Run it anyway`
+          : "The query has syntax errors. Run it anyway";
     const state = running ? "running" : invalid ? "invalid" : "ready";
-    if (button.dataset.state === state && button.disabled === !!disabledReason) return;
+    if (
+      button.dataset.state === state &&
+      button.disabled === !!disabledReason &&
+      (!invalid || button.title === (disabledReason || invalidTitle))
+    )
+      return;
     button.dataset.state = state;
     button.classList.toggle("running", running);
     button.setAttribute("aria-busy", String(running));
@@ -997,8 +1009,7 @@ export class Tab extends EventEmitter {
       button.title = "Stop the running query";
     } else {
       button.innerHTML = `${icon(invalid ? "alert" : "play", 16, invalid ? 2 : 1.75)}<span class="yasgui-btnLabel">Run</span><kbd class="yasgui-runButton__shortcut" aria-hidden="true">${runShortcutLabel()}</kbd>`;
-      button.title =
-        disabledReason || (invalid ? "The query has syntax errors. Run it anyway" : "Run query (Ctrl+Enter)");
+      button.title = disabledReason || (invalid ? invalidTitle : "Run query (Ctrl+Enter)");
     }
   };
 
