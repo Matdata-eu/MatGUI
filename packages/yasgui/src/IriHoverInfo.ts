@@ -132,7 +132,8 @@ async function fetchIriInfo(tab: Tab, iri: string, lovFallback: boolean): Promis
 
 /** Cached lookup of the info of an IRI on the endpoint of the tab. A failed lookup is retried on the next hover. */
 export function getIriInfo(tab: Tab, iri: string, lovFallback = true): Promise<IriInfo | undefined> {
-  const key = `${tab.getEndpoint()}\n${iri}`;
+  // With and without LOV are cached apart, so switching LOV off or on takes effect on the next hover
+  const key = `${tab.getEndpoint()}\n${iri}\n${lovFallback ? "lov" : ""}`;
   let info = cache.get(key);
   if (!info) {
     info = fetchIriInfo(tab, iri, lovFallback);

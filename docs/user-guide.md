@@ -968,6 +968,8 @@ Prefixed names whose prefix isn't declared in the query get no tooltip. The tool
 
 To switch it off, turn off **IRI information on hover** in **Settings → General**.
 
+The LOV lookup sends the hovered IRI to the public LOV service. If your queries use private vocabularies whose IRIs should not leave your organisation, turn off **Look up unknown IRIs in LOV** in **Settings → General**: the tooltip then only uses the endpoint, and IRIs the endpoint doesn't describe show no label, description or type. Autocomplete is not affected, because its LOV suggestions are bundled with MatGUI and make no requests.
+
 ### Endpoint Overview
 
 Get to know an unfamiliar SPARQL endpoint while you write your queries. Click the compass in the bar of icons at the left, press `F8`, or pick **Explore endpoint** in the [search](#search) to open the **Endpoint** view of the [side panel](#side-panel), next to the editor.

@@ -693,6 +693,7 @@ export default class TabSettingsModal {
     // Not shown when the embedding page switched the feature off
     if (yasgui.config.iriHover !== false) {
       const hoverId = controlId("iriHover");
+      let lovInput: HTMLInputElement | undefined;
       settingsRow(
         run,
         "IRI information on hover",
@@ -700,11 +701,30 @@ export default class TabSettingsModal {
         [
           settingsSwitch(hoverId, config.getIriHoverEnabled(), (on) => {
             config.setIriHoverEnabled(on);
+            if (lovInput) lovInput.disabled = !on;
             this.saved();
           }),
         ],
         hoverId,
       );
+      // Not shown when the embedding page switched the LOV lookup off
+      if (yasgui.config.iriHoverLovFallback !== false) {
+        const lovId = controlId("iriHoverLov");
+        const lovSwitch = settingsSwitch(lovId, config.getIriHoverLovEnabled(), (on) => {
+          config.setIriHoverLovEnabled(on);
+          this.saved();
+        });
+        lovInput = lovSwitch.querySelector("input") as HTMLInputElement;
+        lovInput.disabled = !config.getIriHoverEnabled();
+        settingsRow(
+          run,
+          "Look up unknown IRIs in LOV",
+          "When the endpoint doesn't describe an IRI, send it to the public Linked Open Vocabularies service " +
+            "(lov.linkeddata.es). Turn off for private vocabularies.",
+          [lovSwitch],
+          lovId,
+        );
+      }
     }
     if (!run.children.length) run.parentElement?.remove();
   }
