@@ -682,22 +682,12 @@ export function getAsWgetString(yasqe: Yasqe, _config?: Config["requestConfig"])
   if (ajaxConfig.reqMethod === "GET") {
     url += `?${queryString.stringify(ajaxConfig.args)}`;
     segments.push(`'${escapeShellString(url)}'`);
-  } else if (ajaxConfig.reqMethod === "POST") {
-    segments.push(`'${escapeShellString(url)}'`);
-    const data = queryString.stringify(ajaxConfig.args);
-    segments.push("--post-data", `'${escapeShellString(data)}'`);
   } else {
-    // Handle other methods
-    console.warn("Unexpected request-method for wget", ajaxConfig.reqMethod);
+    if (ajaxConfig.reqMethod !== "POST") console.warn("Unexpected request-method for wget", ajaxConfig.reqMethod);
     segments.push(`'${escapeShellString(url)}'`);
+    // wget refuses --post-data together with --method; --body-data is the form that goes with --method.
     const data = queryString.stringify(ajaxConfig.args);
-    if (data) {
-      segments.push("--post-data", `'${escapeShellString(data)}'`);
-    }
-  }
-
-  // Only add --method for non-GET requests
-  if (ajaxConfig.reqMethod !== "GET") {
+    if (data) segments.push("--body-data", `'${escapeShellString(data)}'`);
     segments.push("--method", ajaxConfig.reqMethod);
   }
 

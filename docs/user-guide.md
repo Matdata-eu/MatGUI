@@ -437,7 +437,7 @@ With the keyboard, `↓` and `↑` move through all entries of the dropdown and 
 
 ### Run and Stop
 
-**Run** sits at the right of the card head and shows the shortcut (`Ctrl ↵`, or `⌘ ↵` on a Mac). While a query runs, the button turns into **Stop**: click it to cancel the request. MatGUI says "Query stopped" and keeps the previous result on screen. When the query contains a syntax error, the play icon is replaced by an amber warning icon and the tooltip says so; you can still run the query.
+**Run** sits at the right of the card head and shows the shortcut (`Ctrl ↵`, or `⌘ ↵` on a Mac). While a query runs, the button turns into **Stop**: click it to cancel the request. MatGUI says "Query stopped" and keeps the previous result on screen. When the query contains a syntax error, the play icon is replaced by an amber warning icon and the tooltip says so; you can still run the query. The same happens when the query is empty or not complete yet, for example when a closing `}` is missing: an orange warning icon in the gutter of the last line says what is missing.
 
 ### Insert Menu
 
@@ -627,17 +627,18 @@ Keep your SPARQL queries clean and readable with automatic formatting.
 
 ### CONSTRUCT Query Validation
 
-MatGUI helps you write correct CONSTRUCT queries by detecting undefined variables.
+MatGUI helps you write correct CONSTRUCT queries, and INSERT updates, by detecting template variables that the WHERE clause never binds.
 
 **Feature:**
 
-- Automatically checks if variables used in the CONSTRUCT template are defined in the WHERE clause
+- Automatically checks if variables used in the CONSTRUCT template (or the `INSERT { ... }` template of an update) are bound in the WHERE clause
+- A variable that only occurs in a `FILTER`, `MINUS`, `EXISTS`, `ORDER BY` or `HAVING`, in the expression of a `BIND`, or in a subquery that doesn't select it, is not bound: the template gets nothing for it
 - Shows orange warning markers in the gutter for undefined variables
 - Displays tooltips explaining which variable is undefined
 - Does not prevent query execution (informational only)
 
 **How It Works:**
-When you write a CONSTRUCT query, MAtGUI analyzes the variables:
+When you write a CONSTRUCT query, MatGUI analyzes the variables:
 
 ```sparql
 PREFIX ex: <http://example.org/>
@@ -957,7 +958,7 @@ Counting all properties of a very large public endpoint is expensive. Open the [
 Rest the mouse on an IRI or prefixed name in the query editor (for example `era:solNature`) to see what it means, without running anything or losing your results. After a short moment a tooltip shows:
 
 - the label (`rdfs:label` or `skos:prefLabel`), in your browser's language when the endpoint has it, otherwise in English,
-- the full IRI, when you hovered a prefixed name,
+- the full IRI, when you hovered a prefixed name (escaped characters such as `ex:with\(paren\)` are unescaped, and relative IRIs such as `<item1>` are resolved against the `BASE` of the query),
 - the description (`rdfs:comment` or `skos:definition`), shortened when it is long,
 - the type, and for properties the domain and range, shortened with the prefixes of your query.
 

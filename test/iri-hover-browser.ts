@@ -196,6 +196,22 @@ describe("IRI hover info", function () {
     expect(found.keyword).to.equal(null);
   });
 
+  it("removes local name escapes and resolves relative IRIs against BASE", async function () {
+    const found = await page.evaluate(() => {
+      const yasqe = (window as any).yasgui.getTab().getYasqe();
+      yasqe.setValue(
+        "BASE <http://base.org/data/>\nPREFIX ex: <http://example.org/>\nPREFIX rel: <ns/>\nSELECT * WHERE { ex:with\\(paren\\) <s1> rel:x, <../up> }",
+      );
+      const line = yasqe.getDoc().getLine(3);
+      const at = (needle: string) => yasqe.getIriAt({ line: 3, ch: line.indexOf(needle) + 1 })?.iri ?? null;
+      return { escaped: at("ex:with"), relative: at("<s1>"), prefixed: at("rel:x"), up: at("<../up>") };
+    });
+    expect(found.escaped).to.equal("http://example.org/with(paren)");
+    expect(found.relative).to.equal("http://base.org/data/s1");
+    expect(found.prefixed).to.equal("http://base.org/data/ns/x");
+    expect(found.up).to.equal("http://base.org/up");
+  });
+
   it("still runs the subject query on Ctrl+click", async function () {
     await hover("ex:knows");
     await page.keyboard.down("Control");

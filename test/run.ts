@@ -1270,6 +1270,107 @@ WHERE {
       expect(result.checkEnabled).to.be.false;
       expect(result.warningCount).to.equal(0);
     });
+
+    async function unboundTemplateVariables(query: string) {
+      return page.evaluate((q) => {
+        window.yasqe.setCheckConstructVariables(true);
+        window.yasqe.setValue(q);
+        const lastLine = window.yasqe.getDoc().lastLine();
+        const state = window.yasqe.getTokenAt(
+          { line: lastLine, ch: window.yasqe.getDoc().getLine(lastLine).length },
+          true,
+        ).state;
+        const bound = Object.keys(state.whereVariables);
+        return {
+          unbound: Object.keys(state.constructVariables).filter((v) => bound.indexOf(v) < 0),
+          warningCount: document.querySelectorAll(".constructVariableWarning").length,
+        };
+      }, query);
+    }
+
+    it("Should warn about a template on the same line as the WHERE clause", async function () {
+      const result = await unboundTemplateVariables(
+        "PREFIX ex: <http://example.org/>\nCONSTRUCT { ?s ex:p ?age } WHERE { ?s ex:name ?name }",
+      );
+      expect(result.unbound).to.deep.equal(["?age"]);
+      expect(result.warningCount).to.equal(1);
+    });
+
+    it("Should not count FILTER, MINUS, BIND expressions and unselected subquery variables as bound", async function () {
+      const result = await unboundTemplateVariables(`PREFIX ex: <http://example.org/>
+CONSTRUCT { ?s ex:a ?f ; ex:b ?m ; ex:c ?e ; ex:d ?inner ; ex:e ?sel ; ex:f ?as ; ex:g ?b ; ex:h ?v }
+WHERE {
+  ?s ex:name ?name .
+  FILTER(?f > 1 && NOT EXISTS { ?s ex:x ?e })
+  MINUS { ?s ex:y ?m }
+  { SELECT ?s ?sel (COUNT(?x) AS ?as) WHERE { ?s ex:z ?inner, ?sel, ?x } GROUP BY ?s ?sel }
+  BIND(?name AS ?b)
+  VALUES ?v { 1 }
+}`);
+      expect(result.unbound).to.have.members(["?f", "?m", "?e", "?inner"]);
+      expect(result.warningCount).to.equal(1);
+    });
+
+    it("Should count the variables of a SELECT * subquery as bound", async function () {
+      const result = await unboundTemplateVariables(
+        "PREFIX ex: <http://example.org/>\nCONSTRUCT { ?s ex:p ?o } WHERE { { SELECT * WHERE { ?s ex:q ?o } } }",
+      );
+      expect(result.unbound).to.deep.equal([]);
+      expect(result.warningCount).to.equal(0);
+    });
+
+    it("Should check the template of an INSERT", async function () {
+      const result = await unboundTemplateVariables(`PREFIX ex: <http://example.org/>
+DELETE { ?s ex:old ?gone }
+INSERT { ?s ex:new ?o ; ex:other ?missing }
+WHERE { ?s ex:old ?o }`);
+      expect(result.unbound).to.deep.equal(["?missing"]);
+      expect(result.warningCount).to.equal(1);
+    });
+  });
+
+  describe("Command line copies", function () {
+    it("Should copy a wget command that wget accepts (--body-data with --method)", async function () {
+      const wget = await page.evaluate(() => {
+        window.yasqe.setValue("SELECT * WHERE { ?s ?p ?o }");
+        return window.yasqe.getAsWgetString({ method: "POST" } as any);
+      });
+      expect(wget).to.match(/--body-data \\\n\s*'query=SELECT/);
+      expect(wget).to.match(/--method \\\n\s*POST/);
+      expect(wget).to.not.include("--post-data");
+    });
+  });
+
+  describe("Incomplete queries", function () {
+    async function check(query: string) {
+      return page.evaluate((q) => {
+        window.yasqe.setValue(q);
+        const icon = document.querySelector(".incompleteQueryWarning");
+        return {
+          valid: window.yasqe.queryValid,
+          message: window.yasqe.syntaxError?.message,
+          line: window.yasqe.syntaxError?.line,
+          icon: !!icon,
+        };
+      }, query);
+    }
+    it("Should flag a missing closing brace", async function () {
+      const result = await check("SELECT * WHERE { ?s a ?type \n\n");
+      expect(result.valid).to.equal(false);
+      expect(result.icon).to.equal(true);
+      expect(result.line).to.equal(1);
+      expect(result.message).to.equal("The query is not complete: a closing } is missing");
+    });
+    it("Should flag an empty query", async function () {
+      const result = await check("# nothing yet\n");
+      expect(result.valid).to.equal(false);
+      expect(result.message).to.equal("The query is empty");
+    });
+    it("Should not flag a complete query", async function () {
+      const result = await check("SELECT * WHERE { ?s a ?type }");
+      expect(result.valid).to.equal(true);
+      expect(result.icon).to.equal(false);
+    });
   });
 
   describe("Code Snippets", function () {

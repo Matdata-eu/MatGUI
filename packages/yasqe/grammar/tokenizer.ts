@@ -52,6 +52,47 @@ export interface State {
   verbPaths: Array<{ complex: boolean; depth: number | undefined }>;
   /** Whether an annotation block at this point would be preceded by an explicit reifier (~ id) */
   annotationHasReifier: boolean;
+  /**
+   * Scopes in a WHERE clause of a CONSTRUCT or INSERT query that change whether a variable there binds a
+   * value usable in the template (see `whereVariables`). Like `verbPaths`, each scope ends once the parser
+   * stack shrinks below `depth`.
+   */
+  scopeFrames: ScopeFrame[];
+  /** The last terminal the parser matched */
+  lastTerminal: string | undefined;
+  /** The IRI of the last BASE declaration, resolved against the BASE before it */
+  base: string | undefined;
+}
+/**
+ * Resolves a relative IRI against a base IRI. Returns the IRI unchanged when it is absolute, when there is no
+ * base, or when the base can't serve as one.
+ */
+export function resolveIri(iri: string, base: string | undefined): string {
+  if (!base || /^[a-z][a-z0-9+.-]*:/i.test(iri)) return iri;
+  try {
+    return new URL(iri, base).href;
+  } catch {
+    return iri;
+  }
+}
+/**
+ * - `hide`: FILTER, MINUS, (NOT) EXISTS, HAVING and ORDER BY: variables in it bind nothing outside it
+ * - `bind`: BIND and GROUP BY: only the variable after AS is bound
+ * - `subselect`: a subquery: only the variables it selects are bound outside it
+ */
+export interface ScopeFrame {
+  kind: "hide" | "bind" | "subselect";
+  depth: number;
+  /** subselect: still in the SELECT clause */
+  inSelect: boolean;
+  /** subselect: parentheses depth in the SELECT clause */
+  parenDepth: number;
+  /** subselect: SELECT * */
+  star: boolean;
+  /** subselect: variables bound in its WHERE clause */
+  bound: { [varName: string]: string };
+  /** subselect: selected variables, "as" for `(expr AS ?x)` and "plain" for `?x` */
+  projected: { [varName: string]: "as" | "plain" };
 }
 export interface Token {
   quotePos: "end" | "start" | "content" | undefined;
@@ -106,6 +147,7 @@ export function copyState(s: State): State {
     pendingToken: s.pendingToken ? { ...s.pendingToken } : undefined,
     bracketStack: s.bracketStack.map((b) => ({ ...b })),
     verbPaths: s.verbPaths.map((v) => ({ ...v })),
+    scopeFrames: s.scopeFrames.map((f) => ({ ...f, bound: { ...f.bound }, projected: { ...f.projected } })),
   };
 }
 
@@ -698,6 +740,120 @@ export default function (config: TokenizerConfig = {}): StreamParser<State> {
     }
     const complexPathTokens = ["/", "|", "^", "!", "(", "*", "?", "+", "{"];
 
+    /*
+     * Template variable check (CONSTRUCT and INSERT): `constructVariables` holds the variables of the
+     * template, `whereVariables` the variables the WHERE clause binds. A variable that only occurs in a
+     * FILTER, MINUS, EXISTS, ORDER BY or HAVING, in a BIND expression, or in a subquery that doesn't select
+     * it, is not bound (see State.scopeFrames).
+     */
+    function checksTemplate() {
+      return state.queryType === "CONSTRUCT" || state.queryType === "INSERT" || state.queryType === "DELETE";
+    }
+    function topScopeFrame() {
+      return state.scopeFrames[state.scopeFrames.length - 1];
+    }
+    // A variable bound at the level of frame `index` (or of the WHERE clause, when there is no frame)
+    function bindAt(varName: string, index: number) {
+      const frame = state.scopeFrames[index];
+      if (!frame) state.whereVariables[varName] = varName;
+      else if (frame.kind === "subselect" && !frame.inSelect) frame.bound[varName] = varName;
+    }
+    function recordTemplateCheckVariable(varName: string) {
+      if (!checksTemplate()) return;
+      if (state.inConstructTemplate) {
+        state.constructVariables[varName] = varName;
+        return;
+      }
+      if (!state.seenWhereClause) return;
+      const index = state.scopeFrames.length - 1;
+      const frame = state.scopeFrames[index];
+      if (!frame) {
+        bindAt(varName, index);
+      } else if (frame.kind === "bind") {
+        if (state.lastTerminal === "AS") bindAt(varName, index - 1);
+      } else if (frame.kind === "subselect") {
+        if (!frame.inSelect) frame.bound[varName] = varName;
+        else if (state.lastTerminal === "AS") frame.projected[varName] = "as";
+        else if (frame.parenDepth === 0) frame.projected[varName] = "plain";
+      }
+    }
+    function trackScope(topSymbol: string, rhsLength: number) {
+      if (topSymbol === "update") {
+        // the next operation of an update request
+        state.inConstructTemplate = false;
+        return;
+      }
+      if (!checksTemplate()) return;
+      if (topSymbol === "quadPattern") {
+        // the template of INSERT { ... } (DELETE { ... } is not checked)
+        state.inConstructTemplate = state.lastTerminal === "INSERT";
+        return;
+      }
+      const top = topScopeFrame();
+      if (topSymbol === "whereClause" && top && top.kind === "subselect") top.inSelect = false;
+      if (!state.seenWhereClause || state.inConstructTemplate) return;
+      let kind: ScopeFrame["kind"] | undefined;
+      switch (topSymbol) {
+        case "filter":
+        case "minusGraphPattern":
+        case "existsFunc":
+        case "notExistsFunc":
+        case "havingClause":
+        case "orderClause":
+          kind = "hide";
+          break;
+        case "bind":
+        case "groupClause":
+          kind = "bind";
+          break;
+        case "subSelect":
+          kind = "subselect";
+          break;
+      }
+      if (!kind) return;
+      state.scopeFrames.push({
+        kind,
+        depth: state.stack.length - rhsLength,
+        inSelect: kind === "subselect",
+        parenDepth: 0,
+        star: false,
+        bound: {},
+        projected: {},
+      });
+    }
+    // Call after popping a symbol from the parser stack (see pruneVerbPaths)
+    function pruneScopeFrames() {
+      let top = topScopeFrame();
+      while (top && state.stack.length < top.depth) {
+        state.scopeFrames.pop();
+        if (top.kind === "subselect") {
+          const index = state.scopeFrames.length - 1;
+          const frame = top;
+          const selected = frame.star
+            ? Object.keys(frame.bound)
+            : Object.keys(frame.projected).filter((v) => frame.projected[v] === "as" || frame.bound[v]);
+          for (const varName of selected) bindAt(varName, index);
+        }
+        top = topScopeFrame();
+      }
+    }
+    function trackTerminal(tokenCat: string) {
+      if (checksTemplate()) {
+        const top = topScopeFrame();
+        if (top && top.kind === "subselect" && top.inSelect) {
+          if (tokenCat === "(") top.parenDepth++;
+          else if (tokenCat === ")") top.parenDepth--;
+          else if (tokenCat === "*" && top.parenDepth === 0) top.star = true;
+        }
+        if (tokenCat === "WHERE" && state.queryType !== "CONSTRUCT") {
+          // INSERT { ... } WHERE { ... }
+          state.inConstructTemplate = false;
+          state.seenWhereClause = true;
+        }
+      }
+      state.lastTerminal = tokenCat;
+    }
+
     // CodeMirror works with one line at a time,
     // but newline should behave like whitespace
     // - i.e. a definite break between tokens (for autocompleter)
@@ -743,17 +899,10 @@ export default function (config: TokenizerConfig = {}): StreamParser<State> {
       while (state.stack.length > 0 && tokenCat && state.OK && !finished) {
         topSymbol = state.stack.pop();
         pruneVerbPaths();
+        pruneScopeFrames();
         if (topSymbol === "var" && tokenOb.string) {
           state.variables[tokenOb.string] = tokenOb.string;
-          // Track variables separately for CONSTRUCT template validation
-          if (state.queryType === "CONSTRUCT") {
-            if (state.inConstructTemplate) {
-              state.constructVariables[tokenOb.string] = tokenOb.string;
-            } else if (state.seenWhereClause) {
-              // Only track as WHERE variable if we've actually entered the WHERE clause
-              state.whereVariables[tokenOb.string] = tokenOb.string;
-            }
-          }
+          recordTemplateCheckVariable(tokenOb.string);
         }
         if (!ll1_table[topSymbol]) {
           // Top symbol is a terminal
@@ -771,6 +920,10 @@ export default function (config: TokenizerConfig = {}): StreamParser<State> {
             // - consume token from input stream
             finished = true;
             setQueryType(topSymbol);
+            if (tokenCat === "IRI_REF" && state.lastTerminal === "BASE") {
+              state.base = resolveIri(tokenOb.string.slice(1, -1), state.base);
+            }
+            trackTerminal(tokenCat);
             const verbPath = currentVerbPath();
             if (verbPath && verbPath.depth === undefined && complexPathTokens.indexOf(tokenCat) >= 0) {
               verbPath.complex = true;
@@ -835,6 +988,7 @@ export default function (config: TokenizerConfig = {}): StreamParser<State> {
             // Peform any non-grammatical side-effects
             setSideConditions(topSymbol);
             trackVerbPath(topSymbol, nextSymbols.length);
+            trackScope(topSymbol, nextSymbols.length);
             if (topSymbol === "reifier") state.annotationHasReifier = true;
             else if (topSymbol === "object" || topSymbol === "objectPath") state.annotationHasReifier = false;
           } else {
@@ -1003,6 +1157,9 @@ export default function (config: TokenizerConfig = {}): StreamParser<State> {
         bracketLevel: 0,
         verbPaths: [],
         annotationHasReifier: false,
+        scopeFrames: [],
+        lastTerminal: undefined,
+        base: undefined,
       };
     },
   };

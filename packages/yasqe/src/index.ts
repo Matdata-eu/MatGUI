@@ -23,6 +23,7 @@ import getDefaults from "./defaults";
 import { EditorFacade, EditorOptions } from "./editor/facade";
 import { runMode as runTokenizer } from "./editor/tokenizerRunner";
 import type { Position, Token, TokenizerState } from "./editor/tokenizerRunner";
+import { resolveIri } from "../grammar/tokenizer";
 import type { ExtraKeys } from "./editor/keymap";
 import type { HintFn, HintList } from "./editor/autocompletion";
 import { isCompletionActive, openCompletion, hideCompletion } from "./editor/autocompletion";
@@ -1882,12 +1883,55 @@ export class Yasqe extends EditorFacade {
         break;
       }
     }
+    if (this.queryValid && this.config.syntaxErrorCheck) this.checkQueryComplete();
     if (this.queryValid) {
       if (this.queryBtn) {
         removeClass(this.queryBtn, "query_error");
         this.queryBtn.title = "Run query (Ctrl+Enter)";
       }
     }
+  }
+
+  /**
+   * Flags a query that has no syntax error but ends too early (e.g. a missing `}`), or is empty:
+   * the query is marked invalid and a warning is shown in the gutter of its last line
+   */
+  private checkQueryComplete() {
+    const doc = this.getDoc();
+    const lastLine = doc.lastLine();
+    const state = (this.getTokenAt({ line: lastLine, ch: doc.getLine(lastLine).length }, true) as Token).state;
+    let message: string;
+    if (!state.queryType) {
+      message = "The query is empty";
+    } else if (!state.complete) {
+      const openBraces = state.bracketStack.filter((b) => b.type === "{").length;
+      if (openBraces > 0) {
+        message =
+          "The query is not complete: " +
+          (openBraces === 1 ? "a closing } is missing" : `${openBraces} closing } are missing`);
+      } else {
+        const expected = state.possibleNext.filter((p) => p !== "$");
+        message =
+          "The query is not complete" +
+          (expected.length > 0 && expected.length <= 8 ? ". Expected: " + expected.join(", ") : "");
+      }
+    } else {
+      return;
+    }
+    // The last line with something on it
+    let line = lastLine;
+    while (line > 0 && doc.getLine(line).trim() === "") line--;
+    const warningEl = document.createElement("i");
+    warningEl.className = "fas fa-exclamation-triangle incompleteQueryWarning";
+    warningEl.setAttribute("aria-label", message);
+    tooltip(this, warningEl, escape(message));
+    this.setGutterMarker(line, "gutterErrorBar", warningEl);
+    this.syntaxError = { line: line + 1, message };
+    if (this.queryBtn) {
+      addClass(this.queryBtn, "query_error");
+      this.queryBtn.title = message;
+    }
+    this.queryValid = false;
   }
 
   public setCheckConstructVariables(isEnabled: boolean) {
@@ -1911,62 +1955,45 @@ export class Yasqe extends EditorFacade {
     hideTooltip(this);
     this.clearGutter("gutterConstructWarning");
 
-    // Only check if enabled, query is valid, and it's a CONSTRUCT query
-    if (!this.config.checkConstructVariables || !this.queryValid || this.getQueryType() !== "CONSTRUCT") {
+    // Only check if enabled, the query is valid, and it has a template (CONSTRUCT, or INSERT in an update)
+    const queryType = this.getQueryType();
+    if (
+      !this.config.checkConstructVariables ||
+      !this.queryValid ||
+      (queryType !== "CONSTRUCT" && queryType !== "INSERT" && queryType !== "DELETE")
+    ) {
       return;
     }
 
     // Get the final state after parsing the entire query
     const lastLine = this.getDoc().lastLine();
     const token: Token = this.getTokenAt({ line: lastLine, ch: this.getDoc().getLine(lastLine).length }, true);
-
     const state = token.state as TokenizerState;
 
-    // Check for undefined variables in CONSTRUCT template
-    const undefinedVars: string[] = [];
-    for (const varName in state.constructVariables) {
-      if (!state.whereVariables[varName]) {
-        undefinedVars.push(varName);
-      }
-    }
+    // ?x and $x are the same variable
+    const bound = new Set(Object.keys(state.whereVariables).map((v) => v.slice(1)));
+    const unbound = new Set(Object.keys(state.constructVariables).filter((v) => !bound.has(v.slice(1))));
+    if (unbound.size === 0) return;
 
-    if (undefinedVars.length === 0) {
-      return;
-    }
-
-    // Find lines where undefined variables are used in CONSTRUCT template
-    // Note: This iterates through all lines but filters by inConstructTemplate flag
-    // For large queries, this could be optimized by tracking line ranges during tokenization
-    for (let l = 0; l < this.getDoc().lineCount(); ++l) {
-      const lineToken: Token = this.getTokenAt({ line: l, ch: this.getDoc().getLine(l).length }, true);
-      const lineState = lineToken.state as TokenizerState;
-
-      // Only mark variables in the CONSTRUCT template
-      if (lineState.queryType === "CONSTRUCT" && lineState.inConstructTemplate) {
-        const line = this.getDoc().getLine(l);
-        // Check if this line contains any undefined variable (use word boundary to avoid partial matches)
-        for (const undefinedVar of undefinedVars) {
-          // Escape special regex characters in variable name
-          // Use negative lookbehind/lookahead to ensure we match the full variable name
-          // Variables can be followed by whitespace, punctuation, or end of line
-          const escapedVar = undefinedVar.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const varRegex = new RegExp(`${escapedVar}(?![a-zA-Z0-9_])`);
-          if (varRegex.test(line)) {
-            const warningEl = document.createElement("i");
-            warningEl.className = "fas fa-exclamation-triangle constructVariableWarning";
-            tooltip(
-              this,
-              warningEl,
-              "Variable <strong>" +
-                escape(undefinedVar) +
-                "</strong> is used in CONSTRUCT but not defined in WHERE clause",
-            );
-            this.setGutterMarker(l, "gutterConstructWarning", warningEl);
-            break; // Only one marker per line
-          }
-        }
-      }
-    }
+    const template = queryType === "CONSTRUCT" ? "CONSTRUCT template" : "INSERT template";
+    // Mark the variable tokens of the template itself (a template can share a line with the WHERE clause)
+    const marked = new Set<number>();
+    runTokenizer(this.getValue(), (text, style, line, _col, tokenState) => {
+      if (style !== "atom" || !tokenState.inConstructTemplate || marked.has(line) || !unbound.has(text)) return;
+      marked.add(line); // Only one marker per line
+      const warningEl = document.createElement("i");
+      warningEl.className = "fas fa-exclamation-triangle constructVariableWarning";
+      tooltip(
+        this,
+        warningEl,
+        "Variable <strong>" +
+          escape(text) +
+          "</strong> is used in the " +
+          template +
+          " but is not bound in the WHERE clause (a variable that only occurs in a FILTER, MINUS, BIND expression or a subquery that doesn't select it is not bound)",
+      );
+      this.setGutterMarker(line, "gutterConstructWarning", warningEl);
+    });
   }
 
   /**
@@ -2174,15 +2201,19 @@ export class Yasqe extends EditorFacade {
       return undefined;
     }
     const text = this.getDoc().getLine(pos.line).slice(start, end);
+    // Relative IRIs are resolved against the BASE declared before this position
+    const base = (this.getTokenAt({ line: pos.line, ch: start }) as Token).state.base;
     if (text.startsWith("<") && text.endsWith(">")) {
-      return { iri: text.slice(1, -1), text, expanded: true, line: pos.line, start, end };
+      return { iri: resolveIri(text.slice(1, -1), base), text, expanded: true, line: pos.line, start, end };
     }
     const match = /^([^:\s]*):(.*)$/.exec(text);
     // "_:" is a blank node label, not a prefixed name
     if (!match || match[1] === "_") return undefined;
     const namespace = this.getPrefixesFromQuery()[match[1]];
+    // A local name can escape characters with a backslash (ex:with\(paren\)): the IRI has the plain characters
+    const localName = match[2].replace(/\\([_~.\-!$&'()*+,;=/?#@%])/g, "$1");
     return {
-      iri: namespace !== undefined ? namespace + match[2] : text,
+      iri: namespace !== undefined ? resolveIri(namespace + localName, base) : text,
       text,
       expanded: namespace !== undefined,
       line: pos.line,
