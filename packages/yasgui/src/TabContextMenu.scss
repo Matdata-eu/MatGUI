@@ -33,10 +33,15 @@
     color: var(--yasgui-text-primary);
     white-space: nowrap;
     cursor: pointer;
-    &:hover {
+    &:hover,
+    &:focus {
       text-decoration: none;
       color: var(--yasgui-button-hover);
       background-color: var(--yasgui-bg-secondary);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--yasgui-focus, #044a8c);
+      outline-offset: -2px;
     }
     &.disabled {
       text-decoration: none;

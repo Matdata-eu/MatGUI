@@ -1,4 +1,4 @@
-import { showAlert, showChoice } from "./dialogs";
+import { showAlert, showChoice, showConfirm, showToast } from "./dialogs";
 import { EventEmitter } from "events";
 import { addClass, removeClass, getAsValue } from "@matdata/yasgui-utils";
 import { TabListEl } from "./TabElements";
@@ -13,7 +13,7 @@ import {
   buildSubjectOfQuery,
   buildObjectOfQuery,
 } from "@matdata/yasr";
-import { mapValues, eq, mergeWith, words, deburr, invert } from "lodash-es";
+import { uniq, eq, mergeWith, words, deburr, invert } from "lodash-es";
 import * as shareLink from "./linkUtils";
 import EndpointSelect from "./endpointSelect";
 import "./tab.scss";
@@ -31,6 +31,14 @@ import { normalizeQueryFilename } from "./queryManagement/normalizeQueryFilename
 import { resolveEndpointUrl } from "./urlUtils";
 import InsertMenu, { SnippetLike } from "./InsertMenu";
 import { createIriHover } from "./IriHoverInfo";
+import {
+  CREDENTIAL_AUTH_KEYS,
+  ConfiguredCredentials,
+  addConfiguredCredentials,
+  credentialsApplyTo,
+  stripCopiedCredentials,
+  withoutConfiguredCredentials,
+} from "./configuredCredentials";
 import { icon, iconButton, runShortcutLabel, IconName } from "./icons";
 
 export interface PersistedJsonYasr extends YasrPersistentConfig {
@@ -88,6 +96,8 @@ export class Tab extends EventEmitter {
   private yasqeWrapperEl: HTMLDivElement | undefined;
   private yasrWrapperEl: HTMLDivElement | undefined;
   private endpointSelect: EndpointSelect | undefined;
+  /** Delay after the last keystroke before the typed query is stored */
+  private static readonly PERSIST_QUERY_DELAY = 400;
   private settingsModal?: TabSettingsModal;
   private runButton?: HTMLButtonElement;
   private insertMenu?: InsertMenu;
@@ -105,6 +115,11 @@ export class Tab extends EventEmitter {
     super();
     if (!conf || conf.id === undefined) throw new Error("Expected a valid configuration to initialize tab with");
     this.yasgui = yasgui;
+    // Credentials of the configuration are added per request, for the configured endpoint only; older versions
+    // stored a copy of them with each tab
+    if (conf.requestConfig) {
+      conf.requestConfig = stripCopiedCredentials(conf.requestConfig, yasgui.config.requestConfig);
+    }
     this.persistentJson = conf;
     this.currentOrientation = this.yasgui.config.orientation || "vertical";
   }
@@ -157,6 +172,9 @@ export class Tab extends EventEmitter {
   private getDefaultSaveModalValues(): { workspaceId?: string; folderPath?: string; filename?: string; name?: string } {
     const meta = this.getManagedQueryMetadata();
     if (!meta) return { name: this.name() };
+    if (meta.backendType === "sparql") {
+      return { workspaceId: meta.workspaceId, folderPath: meta.folderPath, name: this.name() };
+    }
     if (meta.backendType !== "git") return { workspaceId: meta.workspaceId };
     const path = (meta.queryRef as any)?.path as string | undefined;
     if (!path) return { workspaceId: meta.workspaceId };
@@ -310,9 +328,23 @@ export class Tab extends EventEmitter {
 
   public async saveAsManagedQuery(): Promise<void> {
     if (getWritableWorkspaces(this.yasgui.persistentConfig.getWorkspaces()).length === 0) {
-      void showAlert("There is no workspace to save to. Read-only workspaces cannot be saved to.", {
-        host: this.yasgui.rootEl,
-      });
+      const choice = await showChoice(
+        "This tab is already kept in this browser, so you can close MatGUI and find it here again. " +
+          "To save it as a named query, add a workspace you can write to (a Git repository or a SPARQL store); " +
+          "read-only workspaces, such as the demo queries, can't be saved to. You can also save the query as a .rq file.",
+        [
+          { label: "Cancel", value: "cancel" },
+          { label: "Save as .rq file", value: "file" },
+          { label: "Add workspace", value: "workspace", kind: "primary" },
+        ],
+        "cancel",
+        { host: this.yasgui.rootEl, title: "No workspace to save to" },
+      );
+      if (choice === "file") {
+        await this.downloadAsRqFile().catch((error) => console.error("Failed to download the query", error));
+      } else if (choice === "workspace") {
+        this.settingsModal?.open("workspaces");
+      }
       return;
     }
 
@@ -357,27 +389,55 @@ export class Tab extends EventEmitter {
     const backend = getWorkspaceBackend(workspace, { persistentConfig: this.yasgui.persistentConfig });
     const meta = this.getManagedQueryMetadata();
 
-    const expectedVersionTag = (() => {
-      // A version tag only applies when saving over the same query in the same workspace.
-      if (meta?.workspaceId !== workspace.id) return undefined;
-      return versionTagFromRef(meta.backendType, meta.lastSavedVersionRef);
-    })();
+    // A version tag only applies when saving over the same query in the same workspace.
+    const sameWorkspace = !!meta && meta.workspaceId === workspace.id;
+    const expectedVersionTag = sameWorkspace
+      ? versionTagFromRef(meta.backendType, meta.lastSavedVersionRef)
+      : undefined;
+    const currentQueryId = sameWorkspace ? this.getManagedQueryIdFromMetadata(meta) || "" : "";
 
-    try {
-      modal.notifySaveInProgress();
-      const { managedMetadata } = await saveManagedQuery({
+    const chosen = result;
+    const save = (overwrite: boolean) =>
+      saveManagedQuery({
         backend,
         backendType: workspace.type,
         workspaceId: workspace.id,
         workspaceIri: workspace.type === "sparql" ? workspace.workspaceIri : undefined,
-        folderPath: result.folderPath,
-        name: result.name,
-        filename: result.filename,
+        folderPath: chosen.folderPath,
+        name: chosen.name,
+        filename: chosen.filename,
         queryText: this.getQueryTextForSave(),
         associatedEndpoint: workspace.type === "sparql" ? resolveEndpointUrl(this.getEndpoint()) : undefined,
-        message: result.message,
+        message: chosen.message,
         expectedVersionTag,
+        currentQueryId,
+        overwrite,
       });
+
+    try {
+      modal.notifySaveInProgress();
+      let saved: Awaited<ReturnType<typeof saveManagedQuery>>;
+      try {
+        saved = await save(false);
+      } catch (e) {
+        const err = asWorkspaceBackendError(e);
+        if (err.code !== "ALREADY_EXISTS") throw e;
+        const replace = await showConfirm(
+          `${err.message} Replace it with this query? Its earlier versions stay in the history.`,
+          {
+            host: this.yasgui.rootEl,
+            title: "Replace the existing query?",
+            confirmLabel: "Replace",
+            danger: true,
+          },
+        );
+        if (!replace) {
+          modal.notifySaveComplete();
+          return;
+        }
+        saved = await save(true);
+      }
+      const { managedMetadata } = saved;
 
       modal.notifySaveComplete();
       this.setManagedQueryMetadata(managedMetadata);
@@ -463,6 +523,8 @@ export class Tab extends EventEmitter {
 
   private handleKeyDown = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
+    // Keys typed in the host page's own fields, or meant for another MatGUI instance on the page
+    if (!this.yasgui.isKeyboardTarget(event)) return;
 
     // Ctrl+, → backward (less recently used), Ctrl+Alt+, → forward (more recently used)
     // Ctrl+Tab / Ctrl+Shift+Tab cannot be used: the browser intercepts them before keydown fires
@@ -483,6 +545,9 @@ export class Tab extends EventEmitter {
         return;
       }
     }
+
+    // The function keys below work without modifiers only: Shift+F10 is the keyboard key for a context menu
+    if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
 
     // F8 - Toggle the endpoint describe panel
     if (event.key === "F8" && this.yasgui.endpointDescribe) {
@@ -534,6 +599,15 @@ export class Tab extends EventEmitter {
     }
   };
 
+  private isFullscreen = false;
+  /** Emit `fullscreen-enter` / `fullscreen-leave` on Yasgui when the editor or the results go (out of) fullscreen */
+  private updateFullscreenState = () => {
+    const fullscreen = !!(this.yasqe?.getIsFullscreen() || this.yasr?.getIsFullscreen());
+    if (fullscreen === this.isFullscreen) return;
+    this.isFullscreen = fullscreen;
+    this.yasgui.hasFullscreen(fullscreen);
+  };
+
   private attachKeyboardListeners() {
     if (!this.rootEl) return;
     document.addEventListener("keydown", this.handleKeyDown);
@@ -576,6 +650,9 @@ export class Tab extends EventEmitter {
 
   private closeNow() {
     this.detachKeyboardListeners();
+    // Keep the latest text with the closed tab (it can be reopened), and stop storing it afterwards
+    this.flushYasqeValue();
+    this.detachQueryPersistence();
     if (this.yasqe) this.yasqe.abortQuery();
     if (this.yasgui.getTab() === this) {
       //it's the active tab
@@ -592,18 +669,22 @@ export class Tab extends EventEmitter {
     this.emit("close", this);
     this.yasgui.tabElements.get(this.persistentJson.id).delete();
     delete this.yasgui._tabs[this.persistentJson.id];
+    // Never leave an empty page: closing the last tab opens a new empty query, whose tab menu can undo the close
+    if (this.yasgui.persistentConfig.getTabs().length === 0) this.yasgui.addTab(true);
   }
 
-  public getQuery() {
-    if (!this.yasqe) {
-      throw new Error("Cannot get value from uninitialized editor");
-    }
-    return this.yasqe?.getValue();
+  /** The query of the tab. A tab that was never shown has no editor yet: its stored query is returned. */
+  public getQuery(): string {
+    if (!this.yasqe) return this.persistentJson.yasqe.value;
+    return this.yasqe.getValue();
   }
 
+  /** Set the query of the tab. A tab that was never shown stores it, and its editor starts with it. */
   public setQuery(query: string) {
     if (!this.yasqe) {
-      throw new Error("Cannot set value for uninitialized editor");
+      this.persistentJson.yasqe.value = query;
+      this.emit("change", this, this.persistentJson);
+      return this;
     }
     this.yasqe.setValue(query);
     // A query opened from a workspace, the history, etc. starts with its prefixes folded, like on load
@@ -675,6 +756,9 @@ export class Tab extends EventEmitter {
     const path = (meta.queryRef as any)?.path as string | undefined;
     if ((meta.backendType === "git" || meta.backendType === "http") && path && !/^[a-z][a-z0-9+.-]*:/i.test(path)) {
       crumbs.push(...path.split("/").slice(0, -1).filter(Boolean));
+    }
+    if (meta.backendType === "sparql" && meta.folderPath) {
+      crumbs.push(...meta.folderPath.split("/").filter(Boolean));
     }
     return crumbs;
   }
@@ -884,6 +968,7 @@ export class Tab extends EventEmitter {
       if (!yasqe || yasqe.config.queryingDisabled) return;
       if (yasqe.isQueryRunning()) {
         yasqe.abortQuery();
+        showToast("Query stopped", { host: this.yasgui.rootEl });
       } else {
         this.query().catch(() => {});
       }
@@ -902,10 +987,23 @@ export class Tab extends EventEmitter {
     const running = !!yasqe?.isQueryRunning();
     const invalid = !!yasqe && !yasqe.queryValid;
     const disabledReason = yasqe?.config.queryingDisabled;
+    const problem = invalid ? yasqe?.syntaxError : undefined;
+    const invalidTitle =
+      problem?.kind === "empty"
+        ? "The query is empty"
+        : problem?.kind === "incomplete"
+          ? `${problem.message}. Run it anyway`
+          : "The query has syntax errors. Run it anyway";
     const state = running ? "running" : invalid ? "invalid" : "ready";
-    if (button.dataset.state === state && button.disabled === !!disabledReason) return;
+    if (
+      button.dataset.state === state &&
+      button.disabled === !!disabledReason &&
+      (!invalid || button.title === (disabledReason || invalidTitle))
+    )
+      return;
     button.dataset.state = state;
     button.classList.toggle("running", running);
+    button.setAttribute("aria-busy", String(running));
     button.classList.toggle("invalid", invalid && !running);
     button.disabled = !!disabledReason;
     if (running) {
@@ -913,8 +1011,7 @@ export class Tab extends EventEmitter {
       button.title = "Stop the running query";
     } else {
       button.innerHTML = `${icon(invalid ? "alert" : "play", 16, invalid ? 2 : 1.75)}<span class="yasgui-btnLabel">Run</span><kbd class="yasgui-runButton__shortcut" aria-hidden="true">${runShortcutLabel()}</kbd>`;
-      button.title =
-        disabledReason || (invalid ? "The query has syntax errors. Run it anyway" : "Run query (Ctrl+Enter)");
+      button.title = disabledReason || (invalid ? invalidTitle : "Run query (Ctrl+Enter)");
     }
   };
 
@@ -1062,10 +1159,12 @@ export class Tab extends EventEmitter {
     }
   }
 
+  /** The editor of the tab; undefined until the tab is shown for the first time (see getQuery/setQuery) */
   public getYasqe() {
     return this.yasqe;
   }
 
+  /** The results view of the tab; undefined until the tab is shown for the first time */
   public getYasr() {
     return this.yasr;
   }
@@ -1147,6 +1246,8 @@ export class Tab extends EventEmitter {
 
     if (this.persistentJson.requestConfig.endpoint !== endpoint) {
       this.persistentJson.requestConfig.endpoint = endpoint;
+      // Credentials set on the tab belong to the endpoint they were set for
+      for (const key of CREDENTIAL_AUTH_KEYS) delete (this.persistentJson.requestConfig as any)[key];
       this.emit("change", this, this.persistentJson);
 
       // Auto-track this endpoint in endpoint configs (if not already present)
@@ -1277,16 +1378,21 @@ export class Tab extends EventEmitter {
 
     try {
       this.getTabListEl().setAsRenaming(true);
-      await backend.writeQuery(newPath, this.getQueryTextForSave(), {
-        message: `Rename ${oldFilename} to ${newFilename}`,
-      });
-
-      if (!backend.deleteQuery) {
-        void showAlert("This workspace does not support deleting queries, so the old file could not be removed.", {
-          host: this.yasgui.rootEl,
-        });
+      if (backend.renameQuery) {
+        // Moves the saved text only (unsaved edits stay unsaved) and refuses to replace an existing file.
+        await backend.renameQuery(oldPath, nextName);
       } else {
-        await backend.deleteQuery(oldPath);
+        await backend.writeQuery(newPath, this.getQueryTextForSave(), {
+          message: `Rename ${oldFilename} to ${newFilename}`,
+          createOnly: true,
+        });
+        if (!backend.deleteQuery) {
+          void showAlert("This workspace does not support deleting queries, so the old file could not be removed.", {
+            host: this.yasgui.rootEl,
+          });
+        } else {
+          await backend.deleteQuery(oldPath);
+        }
       }
 
       const read = await backend.readQuery(newPath);
@@ -1318,6 +1424,8 @@ export class Tab extends EventEmitter {
     return this.persistentJson.name;
   }
   public async query(): Promise<any> {
+    // A tab that was never shown gets its editor and results view first, so it can run in the background
+    if (!this.yasqe) this.draw();
     if (!this.yasqe) return Promise.reject(new Error("No yasqe editor initialized"));
 
     // Check and refresh OAuth 2.0 token if needed
@@ -1473,12 +1581,45 @@ export class Tab extends EventEmitter {
     for (key in this.yasgui.config.requestConfig) {
       //This config option should never be static or persisted anyway
       if (key === "adjustQueryBeforeRequest") continue;
+      // Credentials are added separately, for the configured endpoint only
+      if (key === "headers" || (CREDENTIAL_AUTH_KEYS as readonly string[]).includes(key)) continue;
       const val = this.yasgui.config.requestConfig[key];
       if (typeof val === "function") {
         (config[key] as any) = val(this.yasgui);
       }
     }
     return config;
+  }
+
+  /**
+   * Whether the credentials of the configuration (auth settings and headers in `requestConfig`) may be sent to
+   * the endpoint of this tab: the configured endpoint, or one listed in `credentialEndpoints`
+   */
+  public configuredCredentialsApply(): boolean {
+    const configured = this.yasgui.config.requestConfig;
+    let configuredEndpoint: unknown;
+    try {
+      configuredEndpoint = getAsValue(configured.endpoint, this.yasgui);
+    } catch {
+      configuredEndpoint = undefined;
+    }
+    return credentialsApplyTo(this.getEndpoint(), [
+      configuredEndpoint,
+      ...(this.yasgui.config.credentialEndpoints || []),
+    ]);
+  }
+
+  /** The credentials of the configuration, with functions evaluated */
+  private getConfiguredCredentials(): ConfiguredCredentials {
+    const configured = this.yasgui.config.requestConfig as any;
+    const result: ConfiguredCredentials = {};
+    for (const key of CREDENTIAL_AUTH_KEYS) {
+      const val = configured[key];
+      if (val !== undefined) result[key] = typeof val === "function" ? val(this.yasgui) : val;
+    }
+    const headers = typeof configured.headers === "function" ? configured.headers(this.yasgui) : configured.headers;
+    if (headers && typeof headers === "object") result.headers = headers;
+    return result;
   }
 
   private initYasqe() {
@@ -1544,6 +1685,14 @@ export class Tab extends EventEmitter {
           adjustQueryBeforeRequest: this.yasgui.config.requestConfig.adjustQueryBeforeRequest,
         };
 
+        // Credentials of the configuration go to the configured endpoint only
+        if (this.configuredCredentialsApply()) {
+          Object.assign(
+            processedReqConfig,
+            addConfiguredCredentials(processedReqConfig as any, this.getConfiguredCredentials()),
+          );
+        }
+
         // Inject authentication from endpoint-based storage
         // Only inject endpoint-based auth if the corresponding auth type is not already set
         const endpointAuth = this.getAuthForCurrentEndpoint();
@@ -1597,6 +1746,7 @@ export class Tab extends EventEmitter {
     this.yasqe.on("downloadRqFile", () => {
       void this.downloadAsRqFile();
     });
+    this.yasqe.on("fullscreenChange", this.updateFullscreenState);
 
     // Show/hide save button based on workspace configuration
     this.updateSaveButtonVisibility();
@@ -1604,6 +1754,10 @@ export class Tab extends EventEmitter {
     this.mountEditorTools();
 
     this.yasqe.on("blur", this.handleYasqeBlur);
+    // Keep the typed query in the browser storage while typing, not only when the editor loses focus
+    this.yasqe.on("changes", this.handleYasqeChanges);
+    window.addEventListener("pagehide", this.flushYasqeValue);
+    document.addEventListener("visibilitychange", this.handleVisibilityChange);
     this.yasqe.on("query", this.handleYasqeQuery);
     this.yasqe.on("queryBefore", this.handleYasqeQueryBefore);
     this.yasqe.on("queryAbort", this.handleYasqeQueryAbort);
@@ -1707,6 +1861,8 @@ export class Tab extends EventEmitter {
   private destroyYasqe() {
     // As Yasqe extends of CM instead of eventEmitter, it doesn't expose the removeAllListeners function, so we should unregister all events manually
     this.yasqe?.off("blur", this.handleYasqeBlur);
+    this.yasqe?.off("changes", this.handleYasqeChanges);
+    this.detachQueryPersistence();
     this.yasqe?.off("query", this.handleYasqeQuery);
     this.yasqe?.off("queryAbort", this.handleYasqeQueryAbort);
     this.yasqe?.off("resize", this.handleYasqeResize);
@@ -1725,7 +1881,44 @@ export class Tab extends EventEmitter {
     this.yasqe = undefined;
   }
 
+  /** Pending store of the typed query, see handleYasqeChanges */
+  private persistQueryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Store the typed query shortly after the user stops typing, so a reload or a closed browser tab keeps it */
+  private handleYasqeChanges = () => {
+    this.clearPersistQueryTimer();
+    this.persistQueryTimer = setTimeout(this.flushYasqeValue, Tab.PERSIST_QUERY_DELAY);
+  };
+
+  /** Store the query of the editor now, if it differs from the stored one */
+  private flushYasqeValue = () => {
+    this.clearPersistQueryTimer();
+    if (!this.yasqe) return;
+    const value = this.yasqe.getValue();
+    if (value === this.persistentJson.yasqe.value) return;
+    this.persistentJson.yasqe.value = value;
+    this.emit("change", this, this.persistentJson);
+  };
+
+  private clearPersistQueryTimer() {
+    if (this.persistQueryTimer === undefined) return;
+    clearTimeout(this.persistQueryTimer);
+    this.persistQueryTimer = undefined;
+  }
+
+  private detachQueryPersistence() {
+    this.clearPersistQueryTimer();
+    window.removeEventListener("pagehide", this.flushYasqeValue);
+    document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+  }
+
+  /** The browser may discard a hidden page without a pagehide event (mobile, tab freezing) */
+  private handleVisibilityChange = () => {
+    if (document.visibilityState === "hidden") this.flushYasqeValue();
+  };
+
   handleYasqeBlur = (yasqe: Yasqe) => {
+    this.clearPersistQueryTimer();
     this.persistentJson.yasqe.value = yasqe.getValue();
     // Capture prefixes from query if auto-capture is enabled
     this.settingsModal?.capturePrefixesFromQuery();
@@ -1733,6 +1926,7 @@ export class Tab extends EventEmitter {
   };
 
   handleYasqeQuery = (yasqe: Yasqe) => {
+    this.clearPersistQueryTimer();
     //the blur event might not have fired (e.g. when pressing ctrl-enter). So, we'd like to persist the query as well if needed
     if (yasqe.getValue() !== this.persistentJson.yasqe.value) {
       this.persistentJson.yasqe.value = yasqe.getValue();
@@ -1928,7 +2122,22 @@ export class Tab extends EventEmitter {
   private initYasr() {
     if (!this.yasrWrapperEl) throw new Error("Wrapper for yasr does not exist");
 
+    // Start from the yasr configuration given to Yasgui (already merged with Yasr.defaults), so options such as
+    // `plugins`, `pluginOrder`, `getDownloadFileName` and `errorRenderers` of the embedder are kept.
+    const embedderConf: Partial<YasrConfig> = this.yasgui.config.yasr || {};
+    const persistedPluginsConfig = this.persistentJson.yasr.settings.pluginsConfig || {};
+    const plugins: YasrConfig["plugins"] = {};
+    for (const [name, conf] of Object.entries(embedderConf.plugins || {})) {
+      // A falsy value (`Geo: false`) switches the plugin off; keep it as it is
+      plugins[name] = conf
+        ? { ...conf, dynamicConfig: persistedPluginsConfig[name] ?? conf.dynamicConfig }
+        : (conf as unknown as YasrConfig["plugins"][string]);
+    }
+    for (const [name, dynamicConfig] of Object.entries(persistedPluginsConfig)) {
+      if (!(name in plugins)) plugins[name] = { dynamicConfig };
+    }
     const yasrConf: Partial<YasrConfig> = {
+      ...embedderConf,
       persistenceId: null, //Matgui handles persistent storing
       prefixes: (yasr) => {
         // Prefixes defined in YASR's config
@@ -1942,6 +2151,8 @@ export class Tab extends EventEmitter {
         return invert(invert({ ...prefixesFromYasrConf, ...prefixesFromYasqe }));
       },
       defaultPlugin: this.persistentJson.yasr.settings.selectedPlugin,
+      // Lets yasr say "Update done" for an update answered without content
+      getQueryMode: () => this.yasqe?.getQueryMode(),
       getPlainQueryLinkToEndpoint: () => {
         if (this.yasqe) {
           return shareLink.appendArgsToUrl(
@@ -1950,14 +2161,14 @@ export class Tab extends EventEmitter {
           );
         }
       },
-      plugins: mapValues(this.persistentJson.yasr.settings.pluginsConfig, (conf) => ({
-        dynamicConfig: conf,
-      })),
+      plugins,
+      // Entries of the embedder's order come first; merging it over the default order can repeat a plugin
+      pluginOrder: uniq(embedderConf.pluginOrder || Yasr.defaults.pluginOrder || []),
       errorRenderers: [
         // Use custom error renderer
         getCorsErrorRenderer(this),
-        // Add default renderers to the end, to give our custom ones priority.
-        ...(Yasr.defaults.errorRenderers || []),
+        // The embedder's renderers (Yasr.defaults ones included), to give our custom ones priority.
+        ...(embedderConf.errorRenderers || Yasr.defaults.errorRenderers || []),
       ],
       executeQuery: async (query: string, options?: YasrPluginQueryOptions) => {
         if (!this.yasqe) throw new Error("No YASQE instance available");
@@ -1972,7 +2183,7 @@ export class Tab extends EventEmitter {
         return response;
       },
     };
-    // Allow getDownloadFilName to be overwritten by the global config
+    // Allow getDownloadFileName to be overwritten by the global config
     if (yasrConf.getDownloadFileName === undefined) {
       yasrConf.getDownloadFileName = () => words(deburr(this.getName())).join("-");
     }
@@ -2007,6 +2218,7 @@ export class Tab extends EventEmitter {
     this.yasr = new Yasr(this.yasrWrapperEl, yasrConf, this.persistentJson.yasr.response);
     // Expose the tab reference so plugins (e.g. table plugin) can reach yasqe
     (this.yasr as any).tab = this;
+    this.yasr.on("fullscreenChange", this.updateFullscreenState);
 
     //populate our own persistent config
     this.persistentJson.yasr.settings = this.yasr.getPersistentConfig();
@@ -2027,24 +2239,53 @@ export class Tab extends EventEmitter {
     addClass(chip, "verticalResizeChip");
     this.verticalResizerEl.appendChild(chip);
     this.verticalResizerEl.title = "Drag to resize, double-click to reset";
-    this.verticalResizerEl.addEventListener("mousedown", this.initVerticalDrag, false);
+    // A focusable splitter: drag it with a mouse, pen or finger, or move it with the arrow keys
+    this.verticalResizerEl.setAttribute("role", "separator");
+    this.verticalResizerEl.setAttribute("aria-orientation", "vertical");
+    this.verticalResizerEl.setAttribute("aria-label", "Resize the editor and the results (arrow keys)");
+    this.verticalResizerEl.tabIndex = 0;
+    this.verticalResizerEl.addEventListener("pointerdown", this.initVerticalDrag, false);
+    this.verticalResizerEl.addEventListener("keydown", this.handleVerticalResizerKeydown);
     this.verticalResizerEl.addEventListener("dblclick", this.resetVerticalSplit, false);
     this.rootEl.appendChild(this.verticalResizerEl);
   }
 
   // Pointer position and editor width when the drag started, so the split follows the pointer exactly
   private verticalDragStart?: { x: number; width: number };
-  private initVerticalDrag = (event: MouseEvent) => {
+  private initVerticalDrag = (event: PointerEvent) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     // Don't select text while dragging
     event.preventDefault();
     if (this.verticalResizerEl) addClass(this.verticalResizerEl, "resizing");
     if (this.editorWrapperEl)
       this.verticalDragStart = { x: event.clientX, width: this.editorWrapperEl.getBoundingClientRect().width };
-    document.documentElement.addEventListener("mousemove", this.doVerticalDrag, false);
-    document.documentElement.addEventListener("mouseup", this.stopVerticalDrag, false);
+    document.documentElement.addEventListener("pointermove", this.doVerticalDrag, false);
+    document.documentElement.addEventListener("pointerup", this.stopVerticalDrag, false);
+    document.documentElement.addEventListener("pointercancel", this.stopVerticalDrag, false);
   };
 
-  private calculateVerticalDragOffset(event: MouseEvent): number {
+  /** Arrow left/right move the split (Shift: in larger steps) */
+  private handleVerticalResizerKeydown = (event: KeyboardEvent) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (!this.editorWrapperEl) return;
+    event.preventDefault();
+    const step = (event.shiftKey ? 100 : 20) * (event.key === "ArrowLeft" ? -1 : 1);
+    this.setEditorWidth(this.editorWrapperEl.getBoundingClientRect().width + step);
+    this.stopVerticalDrag();
+  };
+
+  private setEditorWidth(width: number) {
+    if (!this.editorWrapperEl || !this.rootEl) return;
+    const totalWidth = this.rootEl.offsetWidth;
+    // Ensure minimum widths (at least 200px for each panel)
+    const minWidth = 200;
+    const maxWidth = totalWidth - minWidth - 10; // 10px for resizer
+    const newWidth = Math.max(minWidth, Math.min(maxWidth, width));
+    this.editorWrapperEl.style.width = newWidth + "px";
+    this.editorWrapperEl.style.flex = "0 0 " + newWidth + "px";
+  }
+
+  private calculateVerticalDragOffset(event: PointerEvent): number {
     if (!this.rootEl) return 0;
 
     let parentOffset = 0;
@@ -2062,28 +2303,21 @@ export class Tab extends EventEmitter {
     return event.clientX - parentOffset - this.rootEl.offsetLeft + scrollOffset;
   }
 
-  private doVerticalDrag = (event: MouseEvent) => {
+  private doVerticalDrag = (event: PointerEvent) => {
     if (!this.editorWrapperEl || !this.rootEl) return;
 
     const offset = this.verticalDragStart
       ? this.verticalDragStart.width + event.clientX - this.verticalDragStart.x
       : this.calculateVerticalDragOffset(event);
-    const totalWidth = this.rootEl.offsetWidth;
-
-    // Ensure minimum widths (at least 200px for each panel)
-    const minWidth = 200;
-    const maxWidth = totalWidth - minWidth - 10; // 10px for resizer
-
-    const newWidth = Math.max(minWidth, Math.min(maxWidth, offset));
-    this.editorWrapperEl.style.width = newWidth + "px";
-    this.editorWrapperEl.style.flex = "0 0 " + newWidth + "px";
+    this.setEditorWidth(offset);
   };
 
   private stopVerticalDrag = () => {
     if (this.verticalResizerEl) removeClass(this.verticalResizerEl, "resizing");
     this.verticalDragStart = undefined;
-    document.documentElement.removeEventListener("mousemove", this.doVerticalDrag, false);
-    document.documentElement.removeEventListener("mouseup", this.stopVerticalDrag, false);
+    document.documentElement.removeEventListener("pointermove", this.doVerticalDrag, false);
+    document.documentElement.removeEventListener("pointerup", this.stopVerticalDrag, false);
+    document.documentElement.removeEventListener("pointercancel", this.stopVerticalDrag, false);
 
     // Refresh editors after resizing
     if (this.yasqe) {
@@ -2115,13 +2349,16 @@ export class Tab extends EventEmitter {
   destroy() {
     // Clean up vertical resizer event listeners
     if (this.verticalResizerEl) {
-      this.verticalResizerEl.removeEventListener("mousedown", this.initVerticalDrag, false);
+      this.verticalResizerEl.removeEventListener("pointerdown", this.initVerticalDrag, false);
+      this.verticalResizerEl.removeEventListener("keydown", this.handleVerticalResizerKeydown);
       this.verticalResizerEl.removeEventListener("dblclick", this.resetVerticalSplit, false);
     }
-    document.documentElement.removeEventListener("mousemove", this.doVerticalDrag, false);
-    document.documentElement.removeEventListener("mouseup", this.stopVerticalDrag, false);
+    document.documentElement.removeEventListener("pointermove", this.doVerticalDrag, false);
+    document.documentElement.removeEventListener("pointerup", this.stopVerticalDrag, false);
+    document.documentElement.removeEventListener("pointercancel", this.stopVerticalDrag, false);
 
     this.removeAllListeners();
+    this.detachKeyboardListeners();
     this.insertMenu?.destroy();
     this.settingsModal?.destroy();
     this.endpointSelect?.destroy();
@@ -2143,7 +2380,8 @@ export class Tab extends EventEmitter {
           pluginsConfig: {},
         },
       },
-      requestConfig: yasgui ? yasgui.config.requestConfig : { ...Yasgui.defaults.requestConfig },
+      // Without credentials: those are added per request, for the configured endpoint only
+      requestConfig: withoutConfiguredCredentials(yasgui ? yasgui.config.requestConfig : Yasgui.defaults.requestConfig),
       id: getRandomId(),
       name: yasgui ? yasgui.createTabName() : Yasgui.defaults.tabName,
       ...(yasgui?.config.hideQuery ? { queryHidden: true } : {}),

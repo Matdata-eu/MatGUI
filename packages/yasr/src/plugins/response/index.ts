@@ -50,7 +50,8 @@ export default class Response implements Plugin<PluginConfig> {
     if (!this.yasr.results) return false;
     if (!this.yasr.results.getOriginalResponseAsString) return false;
     var response = this.yasr.results.getOriginalResponseAsString();
-    if ((!response || response.length == 0) && this.yasr.results.getError()) return false; //in this case, show exception instead, as we have nothing to show anyway
+    // Without content there is nothing to show: yasr shows the error, or says that the update is done
+    if (!response || response.length == 0) return false;
     return true;
   }
   public getIcon() {
@@ -82,8 +83,10 @@ export default class Response implements Plugin<PluginConfig> {
       value = lines.slice(0, config.maxLines).join("\n");
     }
 
-    // Detect current theme from document
-    const isDarkTheme = document.documentElement.getAttribute("data-theme") === "dark";
+    // Theme of the closest themed element (the MatGUI instance), so two instances or a host page's own
+    // data-theme don't mix them up
+    const themed = this.yasr.rootEl.closest("[data-theme]");
+    const isDarkTheme = (themed || document.documentElement).getAttribute("data-theme") === "dark";
 
     const extensions: Extension[] = [
       EditorState.readOnly.of(true),
@@ -93,6 +96,8 @@ export default class Response implements Plugin<PluginConfig> {
       highlightSpecialChars(),
       bracketMatching(),
       EditorView.lineWrapping,
+      // A name, and a tab stop so the keyboard can scroll the read-only response
+      EditorView.contentAttributes.of({ "aria-label": "Response", "aria-readonly": "true", tabindex: "0" }),
       // Emit stable `tok-*` classes so the theme SCSS controls colors (light & dark)
       syntaxHighlighting(classHighlighter),
       EditorView.editorAttributes.of({ class: `CodeMirror cm-s-${isDarkTheme ? "yasgui-dark" : "default"}` }),

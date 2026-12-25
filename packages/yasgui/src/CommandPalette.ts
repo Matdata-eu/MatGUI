@@ -1,4 +1,5 @@
 import { showToast } from "./dialogs";
+import { trapTabKey } from "./focusUtils";
 import { addClass } from "@matdata/yasgui-utils";
 import type { Yasgui } from "./";
 import { icon, IconName, modKeyLabel } from "./icons";
@@ -41,6 +42,7 @@ const QUERY_CACHE_MS = 60_000;
 export default class CommandPalette {
   private yasgui: Yasgui;
   private overlayEl?: HTMLDivElement;
+  private dialogEl?: HTMLDivElement;
   private inputEl?: HTMLInputElement;
   private listEl?: HTMLDivElement;
   private items: PaletteItem[] = [];
@@ -90,6 +92,8 @@ export default class CommandPalette {
   }
 
   private handleGlobalKeydown = (event: KeyboardEvent) => {
+    // Tab and Shift+Tab stay inside the palette (it is aria-modal)
+    if (this.isOpen() && this.dialogEl && trapTabKey(this.dialogEl, event)) return;
     // Escape closes the palette wherever the focus went (the input handles it when it has the focus)
     if (event.key === "Escape" && this.isOpen() && event.target !== this.inputEl) {
       event.preventDefault();
@@ -99,9 +103,7 @@ export default class CommandPalette {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     if (event.key.toLowerCase() !== "k") return;
     // Only for the Yasgui instance the user works in (or the only one on the page)
-    const target = event.target as Node | null;
-    const inside = !!target && (this.yasgui.rootEl.contains(target) || target === document.body);
-    if (!inside) return;
+    if (!this.yasgui.isKeyboardTarget(event)) return;
     event.preventDefault();
     event.stopPropagation();
     this.toggle();
@@ -116,6 +118,7 @@ export default class CommandPalette {
     });
 
     const dialog = document.createElement("div");
+    this.dialogEl = dialog;
     addClass(dialog, "yasgui-palette__dialog");
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-modal", "true");
@@ -206,7 +209,7 @@ export default class CommandPalette {
             label: query.label,
             detail: [workspace.label, ...query.folders].join(" / "),
             icon: "fileText",
-            run: () => this.yasgui.queryBrowser.openQuery(workspace.id, query.id, query.label),
+            run: () => this.yasgui.queryBrowser.openQuery(workspace.id, query.id, query.label, query.folders.join("/")),
           }));
         } catch {
           // A workspace that can't be read (offline, no access) just has no results
@@ -352,6 +355,35 @@ export default class CommandPalette {
       },
       {
         section: "commands",
+        label: "Save query",
+        keys: `${mod} S`,
+        icon: "save",
+        keywords: "store workspace managed",
+        run: () => void tab()?.saveManagedQueryOrSaveAsManagedQuery(),
+      },
+      {
+        section: "commands",
+        label: "Save as .rq file",
+        icon: "fileDown",
+        keywords: "download export save query file",
+        run: () => void tab()?.downloadAsRqFile(),
+      },
+      {
+        section: "commands",
+        label: "New tab",
+        icon: "plus",
+        keywords: "add query open",
+        run: () => void yasgui.addTab(true),
+      },
+      {
+        section: "commands",
+        label: "Close tab",
+        icon: "x",
+        keywords: "remove query",
+        run: () => tab()?.close(),
+      },
+      {
+        section: "commands",
         label: "Toggle side panel",
         keys: `${mod} B`,
         icon: "panelLeft",
@@ -372,11 +404,18 @@ export default class CommandPalette {
         run: () => tab()?.toggleQueryHidden(),
       },
     );
+    if (yasgui.persistentConfig.hasLastClosedTab()) {
+      commands.push({
+        section: "commands",
+        label: "Reopen closed tab",
+        icon: "refresh",
+        keywords: "undo close restore tab",
+        run: () => yasgui.restoreLastTab(),
+      });
+    }
     const tools: Array<[string, string, IconName, string]> = [
       [".yasqe_formatButton", "Format query", "alignLeft", "beautify indent"],
       [".yasqe_share", "Share query", "share", "link url copy"],
-      [".yasqe_saveManagedButton", "Save query to a workspace", "save", "store"],
-      [".yasqe_saveRqButton", "Download query", "fileDown", "export rq file"],
       [".yasqe_fullscreenButton", "Toggle full screen editor", "maximize", "fullscreen"],
     ];
     for (const [selector, label, iconName, keywords] of tools) {

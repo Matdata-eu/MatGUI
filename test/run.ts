@@ -19,7 +19,13 @@ import "./whats-new-browser.js";
 import "./share-link-browser.js";
 import "./web-workspace-browser.js";
 import "./rdf-download-browser.js";
+import "./rdf12-turtle-browser.js";
+import "./endpoint-picker-browser.js";
+import "./keyboard-focus-browser.js";
 import "./no-rows-browser.js";
+import "./result-view-browser.js";
+import "./configured-credentials-browser.js";
+import "./embedding-browser.js";
 
 declare var window: Window & {
   Yasqe: typeof Yasqe;
@@ -137,6 +143,44 @@ select * {
      rdf:d "e" ;
      rdf:f rdf:g .
 }`);
+    });
+  });
+
+  describe("Syntax error tooltip", function () {
+    async function hoverErrorIcon() {
+      await page.waitForSelector(".parseErrorIcon");
+      const box = await (await page.$(".parseErrorIcon"))!.boundingBox();
+      await page.mouse.move(box!.x + 4, box!.y + 4);
+      await wait(50);
+    }
+    const visibleTooltips = () =>
+      page.evaluate(
+        () =>
+          Array.from(document.querySelectorAll<HTMLElement>(".yasqe_tooltip")).filter((t) => t.style.display !== "none")
+            .length,
+      );
+    it("Should hide the tooltip when the error is fixed with the keyboard", async function () {
+      await page.evaluate(() => {
+        window.yasqe.setValue("SELECT * WHERE { ?s ?p }");
+        window.yasqe.focus();
+        window.yasqe.getDoc().setCursor({ line: 0, ch: 23 });
+      });
+      await hoverErrorIcon();
+      expect(await visibleTooltips()).to.equal(1);
+      await type("?o ");
+      await wait(50);
+      expect(await page.evaluate(() => document.querySelectorAll(".parseErrorIcon").length)).to.equal(0);
+      expect(await visibleTooltips()).to.equal(0);
+    });
+    it("Should not pile up tooltips", async function () {
+      await page.evaluate(() => window.yasqe.setValue("SELECT * WHERE { ?s ?p }"));
+      for (let i = 0; i < 3; i++) {
+        await hoverErrorIcon();
+        await page.evaluate(() => window.yasqe.setValue("SELECT * WHERE { ?s ?p }"));
+      }
+      await hoverErrorIcon();
+      expect(await page.evaluate(() => document.querySelectorAll(".yasqe_tooltip").length)).to.equal(1);
+      expect(await visibleTooltips()).to.equal(1);
     });
   });
 
@@ -269,9 +313,11 @@ SELECT * WHERE {
         window.yasqe.persistentConfig.autoformatOnQuery = true;
         window.yasqe.persistentConfig.formatterType = "sparql-formatter";
 
-        // Set unformatted query
-        window.yasqe.setValue(
+        // Type an unformatted query (a query that is only loaded is not formatted on run)
+        window.yasqe.setValue("");
+        window.yasqe.replaceRange(
           `PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#> SELECT * WHERE {?sub ?pred ?obj} LIMIT 10`,
+          { line: 0, ch: 0 },
         );
 
         // Trigger query (it will fail but that's ok, we're testing formatting)
@@ -304,7 +350,8 @@ SELECT * WHERE {
 
         // Set unformatted query
         const originalQuery = `PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#> SELECT * WHERE {?sub ?pred ?obj} LIMIT 10`;
-        window.yasqe.setValue(originalQuery);
+        window.yasqe.setValue("");
+        window.yasqe.replaceRange(originalQuery, { line: 0, ch: 0 });
 
         // Trigger query (it will fail but that's ok)
         window.yasqe.query().catch(() => {});
@@ -318,6 +365,88 @@ SELECT * WHERE {
       });
 
       expect((result as any).unchanged).to.be.true;
+    });
+
+    it("Should not format a loaded query on run, so a saved query doesn't change", async function () {
+      const unchanged = await page.evaluate(() => {
+        if (!window.yasqe.persistentConfig) {
+          window.yasqe.persistentConfig = { query: "", editorHeight: "300px" };
+        }
+        window.yasqe.persistentConfig.autoformatOnQuery = true;
+        window.yasqe.persistentConfig.formatterType = "sparql-formatter";
+        const query = `SELECT * WHERE {?s ?p ?o} LIMIT 1`;
+        window.yasqe.setValue(query);
+        window.yasqe.query().catch(() => {});
+        return window.yasqe.getValue() === query;
+      });
+      expect(unchanged).to.be.true;
+    });
+
+    it("Should keep the cursor on the same spot when formatting on run", async function () {
+      const result = await page.evaluate(() => {
+        if (!window.yasqe.persistentConfig) {
+          window.yasqe.persistentConfig = { query: "", editorHeight: "300px" };
+        }
+        window.yasqe.persistentConfig.autoformatOnQuery = true;
+        window.yasqe.persistentConfig.formatterType = "sparql-formatter";
+        let query = "PREFIX ex: <http://ex.org/> SELECT * WHERE {";
+        for (let i = 0; i < 40; i++) query += ` ?s${i} ex:p ?o${i} .`;
+        query += " ?target ex:q ?z } LIMIT 5";
+        window.yasqe.setValue("");
+        window.yasqe.replaceRange(query, { line: 0, ch: 0 });
+        const doc = window.yasqe.getDoc();
+        doc.setCursor(doc.posFromIndex(window.yasqe.getValue().indexOf("?target") + 3));
+        window.yasqe.query().catch(() => {});
+        const cursor = doc.getCursor();
+        const line = doc.getLine(cursor.line);
+        let changes = 0;
+        window.yasqe.on("change", () => changes++);
+        // Already formatted: running again changes nothing
+        window.yasqe.query().catch(() => {});
+        return {
+          lines: window.yasqe.lineCount(),
+          around: line.slice(0, cursor.ch) + "|" + line.slice(cursor.ch),
+          changes,
+        };
+      });
+      expect(result.lines).to.be.greaterThan(40);
+      expect(result.around.trim()).to.equal("?ta|rget ex:q ?z .");
+      expect(result.changes).to.equal(0);
+    });
+
+    it("Should leave a query with a syntax error alone on run, without selecting it", async function () {
+      const result = await page.evaluate(() => {
+        if (!window.yasqe.persistentConfig) {
+          window.yasqe.persistentConfig = { query: "", editorHeight: "300px" };
+        }
+        window.yasqe.persistentConfig.autoformatOnQuery = true;
+        window.yasqe.persistentConfig.formatterType = "sparql-formatter";
+        window.yasqe.setValue("");
+        window.yasqe.replaceRange("SELECT * WHERE { ?s a ?type ", { line: 0, ch: 0 });
+        window.yasqe.getDoc().setCursor({ line: 0, ch: 28 });
+        window.yasqe.query().catch(() => {});
+        return {
+          value: window.yasqe.getValue(),
+          selected: window.yasqe.getDoc().somethingSelected(),
+          cursor: window.yasqe.getDoc().getCursor(),
+        };
+      });
+      expect(result.value).to.equal("SELECT * WHERE { ?s a ?type ");
+      expect(result.selected).to.be.false;
+      expect(result.cursor).to.deep.equal({ line: 0, ch: 28 });
+    });
+
+    it("Should not leave the whole query selected after the legacy formatter", async function () {
+      const result = await page.evaluate(() => {
+        window.yasqe.setValue(`select * { ?a <b> ?c ; <d> "e" . ?x <y> ?z }`);
+        const doc = window.yasqe.getDoc();
+        doc.setCursor(doc.posFromIndex(window.yasqe.getValue().indexOf("?x")));
+        window.yasqe.autoformat();
+        const cursor = doc.getCursor();
+        return { selected: doc.somethingSelected(), after: doc.getLine(cursor.line).slice(cursor.ch) };
+      });
+      expect(result.selected).to.be.false;
+      expect(result.after.trim()).to.equal("?x <y> ?z");
     });
   });
   describe("Autoadd prefixes", function () {
@@ -346,6 +475,21 @@ PREFIX geo: <http://www.opengis.net/ont/geosparql#> select
       const value = await page.evaluate(() => window.yasqe.getValue());
       expect(value.startsWith("# prefix #\nPREFIX foaf: <http://xmlns.com/foaf/0.1/>\n")).to.equal(true);
     });
+    for (const before of [";", "(", "^", "["]) {
+      it(`Should autoadd the foaf prefix right after ${before}`, async function () {
+        await page.evaluate((before) => {
+          const query = `SELECT * WHERE { ?s ?p ?o ${before}`;
+          window.yasqe.setValue(query);
+          window.yasqe.focus();
+          window.yasqe.getDoc().setCursor({ line: 0, ch: query.length });
+        }, before);
+        await type("foaf:");
+        await page.waitForFunction(
+          () => window.yasqe.getValue().indexOf("PREFIX foaf: <http://xmlns.com/foaf/0.1/>") >= 0,
+          { polling: 10, timeout: 2000 },
+        );
+      });
+    }
     it("should show prefix completions after adding new prefix", async () => {
       await page.evaluate(() => {
         const query = `# prefix #
@@ -409,6 +553,51 @@ PREFIX geo: <http://www.opengis.net/ont/geosparql#> select
     });
   });
   describe("Autocompleting", function () {
+    async function validCompletersAtEnd(query: string) {
+      return page.evaluate((query) => {
+        window.yasqe.setValue(query);
+        window.yasqe.focus();
+        window.yasqe.getDoc().setCursor(window.yasqe.getDoc().posFromIndex(query.length));
+        return Object.keys(window.yasqe.autocompleters).filter((name) =>
+          window.yasqe.autocompleters[name]?.isValidCompletionPosition(),
+        );
+      }, query);
+    }
+    for (const opening of ["FILTER(", "BIND(STR(", "VALUES (", "{"]) {
+      it(`Should suggest variables right after ${opening}`, async function () {
+        const query = `SELECT * WHERE { ?station ?p ?o . ${opening}?st`;
+        expect(await validCompletersAtEnd(query)).to.include("variables");
+        expect(await page.evaluate(() => window.yasqe.getCompleteToken().string)).to.equal("?st");
+        await issueAutocompletionKeyCombination();
+        await waitForAutocompletionPopup();
+        const hints = await page.evaluate(() =>
+          Array.from(document.querySelectorAll(".CodeMirror-hints li")).map((li) => li.textContent),
+        );
+        expect(hints).to.include("?station");
+      });
+    }
+    it("Should suggest classes after rdf:type, rdfs:domain and rdfs:range", async function () {
+      const prefixes = `PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX ex: <http://example.org/>
+`;
+      for (const property of ["a", "rdf:type", "rdfs:domain", "rdfs:range"]) {
+        const valid = await validCompletersAtEnd(`${prefixes}SELECT * WHERE { ?s ${property} ex:St`);
+        expect(valid, property).to.include("class-local");
+      }
+      const afterComma = await validCompletersAtEnd(`${prefixes}SELECT * WHERE { ?s rdf:type ex:A, ex:St`);
+      expect(afterComma).to.include("class-local");
+      const otherProperty = await validCompletersAtEnd(`${prefixes}SELECT * WHERE { ?s rdf:value ex:St`);
+      expect(otherProperty).to.not.include("class-local");
+    });
+    it("Should suggest properties on an empty predicate position", async function () {
+      expect(await validCompletersAtEnd("SELECT * WHERE { ?s ")).to.include("property-local");
+      expect(await validCompletersAtEnd("SELECT * WHERE { ?s ?p ?o ; ")).to.include("property-local");
+      expect(await validCompletersAtEnd("SELECT * WHERE { ")).to.not.include("property-local");
+      await validCompletersAtEnd("SELECT * WHERE { ?s ");
+      await issueAutocompletionKeyCombination();
+      expect(await waitForAutocompletionPopup()).to.be.greaterThan(0);
+    });
     const getCompleteToken = () => {
       return page.evaluate(() => window.yasqe.getCompleteToken());
     };
@@ -1083,6 +1272,107 @@ WHERE {
 
       expect(result.checkEnabled).to.be.false;
       expect(result.warningCount).to.equal(0);
+    });
+
+    async function unboundTemplateVariables(query: string) {
+      return page.evaluate((q) => {
+        window.yasqe.setCheckConstructVariables(true);
+        window.yasqe.setValue(q);
+        const lastLine = window.yasqe.getDoc().lastLine();
+        const state = window.yasqe.getTokenAt(
+          { line: lastLine, ch: window.yasqe.getDoc().getLine(lastLine).length },
+          true,
+        ).state;
+        const bound = Object.keys(state.whereVariables);
+        return {
+          unbound: Object.keys(state.constructVariables).filter((v) => bound.indexOf(v) < 0),
+          warningCount: document.querySelectorAll(".constructVariableWarning").length,
+        };
+      }, query);
+    }
+
+    it("Should warn about a template on the same line as the WHERE clause", async function () {
+      const result = await unboundTemplateVariables(
+        "PREFIX ex: <http://example.org/>\nCONSTRUCT { ?s ex:p ?age } WHERE { ?s ex:name ?name }",
+      );
+      expect(result.unbound).to.deep.equal(["?age"]);
+      expect(result.warningCount).to.equal(1);
+    });
+
+    it("Should not count FILTER, MINUS, BIND expressions and unselected subquery variables as bound", async function () {
+      const result = await unboundTemplateVariables(`PREFIX ex: <http://example.org/>
+CONSTRUCT { ?s ex:a ?f ; ex:b ?m ; ex:c ?e ; ex:d ?inner ; ex:e ?sel ; ex:f ?as ; ex:g ?b ; ex:h ?v }
+WHERE {
+  ?s ex:name ?name .
+  FILTER(?f > 1 && NOT EXISTS { ?s ex:x ?e })
+  MINUS { ?s ex:y ?m }
+  { SELECT ?s ?sel (COUNT(?x) AS ?as) WHERE { ?s ex:z ?inner, ?sel, ?x } GROUP BY ?s ?sel }
+  BIND(?name AS ?b)
+  VALUES ?v { 1 }
+}`);
+      expect(result.unbound).to.have.members(["?f", "?m", "?e", "?inner"]);
+      expect(result.warningCount).to.equal(1);
+    });
+
+    it("Should count the variables of a SELECT * subquery as bound", async function () {
+      const result = await unboundTemplateVariables(
+        "PREFIX ex: <http://example.org/>\nCONSTRUCT { ?s ex:p ?o } WHERE { { SELECT * WHERE { ?s ex:q ?o } } }",
+      );
+      expect(result.unbound).to.deep.equal([]);
+      expect(result.warningCount).to.equal(0);
+    });
+
+    it("Should check the template of an INSERT", async function () {
+      const result = await unboundTemplateVariables(`PREFIX ex: <http://example.org/>
+DELETE { ?s ex:old ?gone }
+INSERT { ?s ex:new ?o ; ex:other ?missing }
+WHERE { ?s ex:old ?o }`);
+      expect(result.unbound).to.deep.equal(["?missing"]);
+      expect(result.warningCount).to.equal(1);
+    });
+  });
+
+  describe("Command line copies", function () {
+    it("Should copy a wget command that wget accepts (--body-data with --method)", async function () {
+      const wget = await page.evaluate(() => {
+        window.yasqe.setValue("SELECT * WHERE { ?s ?p ?o }");
+        return window.yasqe.getAsWgetString({ method: "POST" } as any);
+      });
+      expect(wget).to.match(/--body-data \\\n\s*'query=SELECT/);
+      expect(wget).to.match(/--method \\\n\s*POST/);
+      expect(wget).to.not.include("--post-data");
+    });
+  });
+
+  describe("Incomplete queries", function () {
+    async function check(query: string) {
+      return page.evaluate((q) => {
+        window.yasqe.setValue(q);
+        const icon = document.querySelector(".incompleteQueryWarning");
+        return {
+          valid: window.yasqe.queryValid,
+          message: window.yasqe.syntaxError?.message,
+          line: window.yasqe.syntaxError?.line,
+          icon: !!icon,
+        };
+      }, query);
+    }
+    it("Should flag a missing closing brace", async function () {
+      const result = await check("SELECT * WHERE { ?s a ?type \n\n");
+      expect(result.valid).to.equal(false);
+      expect(result.icon).to.equal(true);
+      expect(result.line).to.equal(1);
+      expect(result.message).to.equal("The query is not complete: a closing } is missing");
+    });
+    it("Should flag an empty query", async function () {
+      const result = await check("# nothing yet\n");
+      expect(result.valid).to.equal(false);
+      expect(result.message).to.equal("The query is empty");
+    });
+    it("Should not flag a complete query", async function () {
+      const result = await check("SELECT * WHERE { ?s a ?type }");
+      expect(result.valid).to.equal(true);
+      expect(result.icon).to.equal(false);
     });
   });
 

@@ -1,7 +1,8 @@
 // Theme variables and styles for Yasgui
 // Supports light (default) and dark themes
 
-:root {
+:root,
+:host {
   // MatData design tokens (light). New code uses these; plugins use them with a fallback,
   // e.g. var(--yasgui-brand, #0563bb).
   --yasgui-surface: #f1f4f8;
@@ -20,7 +21,8 @@
   --yasgui-ink: #1c2633;
   --yasgui-ink-body: #3a4552;
   --yasgui-ink-muted: #56606c;
-  --yasgui-ink-subtle: #6a7380;
+  // 4.5:1 on the sunken and selected surfaces too (small muted labels)
+  --yasgui-ink-subtle: #5f6874;
   --yasgui-brand: #0563bb;
   // Fill of primary buttons (Run); --yasgui-brand is also used for brand-coloured text
   --yasgui-brand-fill: #0563bb;

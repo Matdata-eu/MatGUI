@@ -184,6 +184,11 @@ export default class PersistentConfig {
     return this.persistedJson;
   }
 
+  /** The local storage key of this configuration (undefined when nothing is saved) */
+  public getStorageId(): string | undefined {
+    return this.storageId;
+  }
+
   /** False on a first visit, before anything was stored */
   public hasStoredConfig(): boolean {
     return this.hadStoredConfig;

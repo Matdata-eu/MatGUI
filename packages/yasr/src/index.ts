@@ -1,7 +1,7 @@
 import { EventEmitter } from "events";
 import { merge, filter, mapValues, uniqueId } from "lodash-es";
 import getDefaults from "./defaults";
-import type { Plugin } from "./plugins";
+import type { Plugin, PluginConstructor } from "./plugins";
 import { Storage as YStorage, removeClass, addClass, hasClass } from "@matdata/yasgui-utils";
 import Parser from "./parsers";
 export { default as Parser } from "./parsers";
@@ -36,6 +36,9 @@ export interface Yasr {
   emit(event: "drawn", instance: Yasr, plugin: Plugin<any>): boolean;
   on(event: "toggle-help", listener: (instance: Yasr) => void): this;
   emit(event: "toggle-help", instance: Yasr): boolean;
+  /** The results went into or out of fullscreen */
+  on(event: "fullscreenChange", listener: (isFullscreen: boolean) => void): this;
+  emit(event: "fullscreenChange", isFullscreen: boolean): boolean;
   on(event: "describe", listener: (instance: Yasr, iri: string, direction: DescribeDirection) => void): this;
   emit(event: "describe", instance: Yasr, iri: string, direction: DescribeDirection): boolean;
 }
@@ -83,6 +86,39 @@ export interface AssistantHooks {
   /** Hand a plugin's question to the assistant */
   ask?: (request: AssistantRequest) => void;
 }
+/** A message shown instead of a view, for an answer that no view is meant for */
+interface AnswerNotice {
+  kind: "noRows" | "updateDone" | "emptyAnswer" | "webPage";
+  text: string;
+  detail?: string;
+}
+
+const MAX_NOTICE_DETAIL = 2000;
+
+/** Whether an answer is an HTML page (e.g. the home page of a site, given as endpoint) */
+function isWebPage(contentType: string | undefined, body: string): boolean {
+  if (contentType && /text\/html|application\/xhtml\+xml/i.test(contentType)) return true;
+  return /^(<\?xml[^>]*>\s*)?<!doctype html|^<html[\s>]/i.test(body);
+}
+
+/** The readable text of a non-empty answer to an update (some endpoints answer with a short HTML or text message) */
+function textOfAnswer(body: string): string | undefined {
+  if (!body) return;
+  let text = body;
+  if (/^\s*</.test(body)) {
+    try {
+      const doc = new DOMParser().parseFromString(body, "text/html");
+      text = doc.body?.textContent || "";
+    } catch {}
+  }
+  text = text
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n\s*\n+/g, "\n")
+    .trim();
+  if (!text) return;
+  return text.length > MAX_NOTICE_DETAIL ? text.slice(0, MAX_NOTICE_DETAIL) + "\u2026" : text;
+}
+
 export class Yasr extends EventEmitter {
   public results?: Parser;
   public rootEl: HTMLDivElement;
@@ -132,6 +168,7 @@ export class Yasr extends EventEmitter {
     this.rootEl.className = "yasr";
     parent.appendChild(this.rootEl);
     this.config = merge({}, Yasr.defaults, conf);
+    this.normalizePluginNames();
 
     //Do some post processing
     this.storage = new YStorage(Yasr.storageNamespace);
@@ -157,12 +194,47 @@ export class Yasr extends EventEmitter {
     const resp = data || this.getResponseFromStorage();
     if (resp) this.setResponse(resp);
   }
+  /**
+   * The registered name of a plugin, matched without regard to case ("table" is "Table"), so configurations
+   * written for older versions, where the plugin names were lowercase, keep working.
+   */
+  private canonicalPluginName(name: string): string {
+    if (!name || Yasr.plugins[name] || this.config.plugins[name]) return name;
+    const lower = name.toLowerCase();
+    const known = [...Object.keys(Yasr.plugins), ...Object.keys(this.config.plugins)];
+    return known.find((key) => key.toLowerCase() === lower) || name;
+  }
+
+  /** Rewrite plugin names in the configuration to their registered names (see [[canonicalPluginName]]) */
+  private normalizePluginNames() {
+    const registered = Object.keys(Yasr.plugins);
+    const canonical = (name: string) =>
+      Yasr.plugins[name] ? name : registered.find((key) => key.toLowerCase() === name.toLowerCase()) || name;
+    const plugins: Config["plugins"] = {};
+    // Exact names first, so that a differently cased entry of the embedder is merged over the default one
+    const entries = Object.entries(this.config.plugins || {}).sort(
+      ([a], [b]) => Number(canonical(a) !== a) - Number(canonical(b) !== b),
+    );
+    for (const [name, conf] of entries) {
+      const key = canonical(name);
+      const existing = plugins[key];
+      plugins[key] = conf && existing && typeof conf === "object" ? merge({}, existing, conf) : conf;
+    }
+    this.config.plugins = plugins;
+    this.config.pluginOrder = (this.config.pluginOrder || [])
+      .map(canonical)
+      .filter((name, i, all) => all.indexOf(name) === i);
+    if (this.config.defaultPlugin) this.config.defaultPlugin = canonical(this.config.defaultPlugin);
+  }
+
   private getConfigFromStorage() {
     const storageId = this.getStorageId(this.config.persistenceLabelConfig);
     if (storageId) {
       const persistentConfig: PersistentConfig | undefined = this.storage.get(storageId);
       if (persistentConfig) {
-        this.selectedPlugin = persistentConfig.selectedPlugin;
+        this.selectedPlugin = persistentConfig.selectedPlugin
+          ? this.canonicalPluginName(persistentConfig.selectedPlugin)
+          : undefined;
         for (const pluginName in persistentConfig.pluginsConfig) {
           const pConf = persistentConfig.pluginsConfig[pluginName];
           if (pConf && this.config.plugins[pluginName]) this.config.plugins[pluginName].dynamicConfig = pConf;
@@ -223,16 +295,24 @@ export class Yasr extends EventEmitter {
    */
   private updatePluginSelectors(enabledPlugins?: string[]) {
     if (!this.pluginSelectorsEl) return;
+    // Without rows, every view says so ("No results returned by the query"): none is unavailable
+    if (enabledPlugins && this.hasNoRows()) enabledPlugins = Object.keys(this.plugins);
     for (const pluginName in this.config.plugins) {
       const plugin = this.plugins[pluginName];
       if (plugin && !plugin.hideFromSelection) {
         if (enabledPlugins) {
+          const button = this.pluginSelectorsEl.querySelector<HTMLElement>(".select_" + pluginName);
+          const name = plugin.label || pluginName;
           if (enabledPlugins.indexOf(pluginName) >= 0) {
             //make sure enabled
-            removeClass(this.pluginSelectorsEl.querySelector(".select_" + pluginName), "disabled");
+            removeClass(button, "disabled");
+            button?.removeAttribute("aria-disabled");
+            if (button) button.title = name;
           } else {
-            //make sure disabled
-            addClass(this.pluginSelectorsEl.querySelector(".select_" + pluginName), "disabled");
+            //make sure disabled: announced as unavailable, and a click doesn't switch to it
+            addClass(button, "disabled");
+            button?.setAttribute("aria-disabled", "true");
+            if (button) button.title = `${name} can't show this result`;
           }
         }
         const selector = this.pluginSelectorsEl.querySelector(".select_" + pluginName);
@@ -256,10 +336,19 @@ export class Yasr extends EventEmitter {
     const supportedPlugins: { name: string; priority: number }[] = [];
     for (const pluginName in this.plugins) {
       if (this.plugins[pluginName].canHandleResults()) {
-        supportedPlugins.push({ name: pluginName, priority: this.plugins[pluginName].priority });
+        supportedPlugins.push({ name: pluginName, priority: this.getPluginPriority(pluginName) });
       }
     }
     return supportedPlugins.sort((p1, p2) => p2.priority - p1.priority).map((p) => p.name);
+  }
+  /**
+   * A plugin's priority. Some plugins (Table, Graph) declare it as a static getter on their class
+   * instead of on the instance: without this, they had no priority and the Response view won the fallback.
+   */
+  private getPluginPriority(pluginName: string): number {
+    const plugin = this.plugins[pluginName] as Plugin<any> & { constructor?: { priority?: unknown } };
+    const priority = typeof plugin.priority === "number" ? plugin.priority : plugin.constructor?.priority;
+    return typeof priority === "number" && Number.isFinite(priority) ? priority : 0;
   }
   public draw() {
     this.updateHelpButton();
@@ -274,12 +363,21 @@ export class Yasr extends EventEmitter {
       this.plugins[this.drawnPlugin].destroy?.();
     }
     let pluginToDraw: string | undefined;
+    const notice = this.getAnswerNotice();
+    if (notice?.kind === "updateDone") {
+      // Whatever view is selected: an update has no result to show, only the endpoint's message
+      this.drawNotice(notice);
+      return;
+    }
     if (this.getSelectedPlugin() && this.getSelectedPlugin()?.canHandleResults()) {
       pluginToDraw = this.getSelectedPluginName();
       // When present remove fallback box
       this.emptyFallbackElement();
     } else if (this.hasNoRows()) {
-      this.drawNoRows(compatiblePlugins);
+      this.drawNoRows();
+      return;
+    } else if (notice) {
+      this.drawNotice(notice);
       return;
     } else if (compatiblePlugins[0]) {
       if (this.drawnPlugin) {
@@ -307,6 +405,7 @@ export class Yasr extends EventEmitter {
             this.emptyPluginToolbar();
             this.updatePluginToolbarLabel(pluginToDraw);
             await this.plugins[pluginToDraw].draw(this.config.plugins[pluginToDraw].dynamicConfig);
+            this.updateResultsScrollFocus();
             this.emit("drawn", this, this.plugins[pluginToDraw]);
             this.updateExportHeaders();
             this.updatePluginSelectors(compatiblePlugins);
@@ -329,18 +428,66 @@ export class Yasr extends EventEmitter {
    * Say that the answer has no rows, for a selected plugin that needs rows to draw (a map, a chart).
    * That is not a failure of the plugin, so it stays selected and draws the next answer with rows.
    */
-  private drawNoRows(compatiblePlugins: string[]) {
+  private drawNoRows() {
+    this.drawNotice({ kind: "noRows", text: "No results returned by the query" });
+  }
+  /**
+   * What to say instead of drawing a view, for a successful answer that no view is meant for:
+   * an update that is done, or a web page where SPARQL results were expected.
+   */
+  private getAnswerNotice(): AnswerNotice | undefined {
+    const results = this.results;
+    if (!results || results.getError()) return;
+    const status = results.getStatus();
+    if (status !== undefined && (status < 200 || status >= 300)) return;
+    const body = (results.getOriginalResponseAsString() || "").trim();
+    const mode = this.config.getQueryMode?.();
+    const time = results.getResponseTime();
+    const seconds = time ? ` in ${time / 1000} s` : "";
+    if (mode === "update") {
+      // An answer that a view can draw (e.g. Virtuoso's JSON with a row per statement) is shown as usual
+      if (body && results.getType() && (results.getBindings() || results.getStatements())) return;
+      return { kind: "updateDone", text: `Update done${seconds}`, detail: textOfAnswer(body) };
+    }
+    if (!body) {
+      return mode === "query"
+        ? { kind: "emptyAnswer", text: `The endpoint answered${seconds}, without content.` }
+        : { kind: "updateDone", text: `Done${seconds}: the endpoint answered without content.` };
+    }
+    if (isWebPage(results.getContentType(), body)) {
+      return {
+        kind: "webPage",
+        text: "This address returned a web page, not SPARQL results. Check the endpoint URL.",
+        detail: "Open the Response view to see the page source.",
+      };
+    }
+  }
+  /**
+   * Show a message in place of a view: an answer without rows, a done update, a web page.
+   * That is not a failure of the selected view, so it stays selected and draws the next answer it can show.
+   */
+  private drawNotice(notice: AnswerNotice) {
     if (this.drawnPlugin) this.plugins[this.drawnPlugin].destroy?.();
     this.drawnPlugin = undefined;
     this.emptyFallbackElement();
     this.emptyPluginToolbar();
     while (this.pluginControls.firstChild) this.pluginControls.firstChild.remove();
     const messageEl = document.createElement("p");
-    addClass(messageEl, "yasr_noRows");
-    messageEl.textContent = "No results returned by the query";
-    this.resultsEl.replaceChildren(messageEl);
+    addClass(messageEl, notice.kind === "noRows" ? "yasr_noRows" : "yasr_notice");
+    messageEl.setAttribute("role", "status");
+    messageEl.dataset.notice = notice.kind;
+    messageEl.textContent = notice.text;
+    const children: HTMLElement[] = [messageEl];
+    if (notice.detail) {
+      const detailEl = document.createElement(notice.kind === "updateDone" ? "pre" : "p");
+      addClass(detailEl, "yasr_noticeDetail");
+      detailEl.textContent = notice.detail;
+      children.push(detailEl);
+    }
+    this.resultsEl.replaceChildren(...children);
     this.downloadMenu?.update();
-    this.updatePluginSelectors(compatiblePlugins);
+    // No view draws this answer, so none is marked as unable to: each stays selectable for the next answer
+    this.updatePluginSelectors(Object.keys(this.plugins));
   }
   //just an alias for `draw`. That way, we've got a consistent api with yasqe
   public refresh() {
@@ -421,6 +568,7 @@ export class Yasr extends EventEmitter {
     return {};
   }
   public selectPlugin(plugin: string) {
+    plugin = this.canonicalPluginName(plugin);
     if (this.selectedPlugin === plugin) {
       // Don't re-render when selecting the same plugin. Also see #1893
       return;
@@ -498,7 +646,11 @@ export class Yasr extends EventEmitter {
       const nameEl = document.createElement("span");
       nameEl.textContent = name;
       button.appendChild(nameEl);
-      button.addEventListener("click", () => this.selectPlugin(pluginName));
+      button.addEventListener("click", () => {
+        // A view that can't show the current result is not selected (its title says why)
+        if (button.getAttribute("aria-disabled") === "true") return;
+        this.selectPlugin(pluginName);
+      });
       const li = document.createElement("li");
       li.setAttribute("role", "presentation");
       li.appendChild(button);
@@ -520,18 +672,15 @@ export class Yasr extends EventEmitter {
     const selectedPluginLabel = selectedPlugin?.label || this.getSelectedPluginName();
 
     const textElement = document.createElement("p");
-    textElement.innerText = `Could not render results with the ${selectedPluginLabel} plugin, the results currently are rendered with the ${fallbackPluginLabel} plugin. ${
-      this.getSelectedPlugin()?.helpReference ? "See " : ""
-    }`;
-
+    textElement.setAttribute("role", "status");
+    textElement.append(`${selectedPluginLabel} can't show this result, so it is shown in ${fallbackPluginLabel}.`);
     if (selectedPlugin?.helpReference) {
       const linkElement = document.createElement("a");
-      linkElement.innerText = `${selectedPluginLabel} documentation`;
+      linkElement.textContent = `${selectedPluginLabel} documentation`;
       linkElement.href = selectedPlugin.helpReference;
       linkElement.rel = "noopener noreferrer";
       linkElement.target = "_blank";
-      textElement.append(linkElement);
-      textElement.innerHTML += " for more information.";
+      textElement.append(" See the ", linkElement, " for what it needs.");
     }
 
     this.fallbackInfoEl.appendChild(textElement);
@@ -605,7 +754,8 @@ export class Yasr extends EventEmitter {
       getResults: () => this.results,
       getDrawnPlugin: () => {
         // Without rows no plugin is drawn: offer the response as received
-        const name = this.drawnPlugin || (this.hasNoRows() ? "response" : undefined);
+        const name =
+          this.drawnPlugin || (this.hasNoRows() || this.getAnswerNotice()?.kind === "webPage" ? "response" : undefined);
         const plugin = name ? this.plugins[name] : undefined;
         if (!name || !plugin) return undefined;
         return { plugin, name, label: plugin.label || name };
@@ -615,10 +765,32 @@ export class Yasr extends EventEmitter {
     });
     this.headerEl.appendChild(this.downloadMenu.el);
   }
+  /**
+   * A results pane that scrolls but holds nothing the keyboard can reach (a chart taller than the pane) takes the
+   * focus itself, so it can be scrolled with the arrow keys
+   */
+  private updateResultsScrollFocus() {
+    const el = this.resultsEl;
+    const scrolls = el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+    const tabbable = el.querySelector(
+      'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])',
+    );
+    if (scrolls && !tabbable) {
+      el.tabIndex = 0;
+      el.setAttribute("role", "region");
+      el.setAttribute("aria-label", "Results");
+    } else if (el.getAttribute("role") === "region") {
+      el.removeAttribute("tabindex");
+      el.removeAttribute("role");
+      el.removeAttribute("aria-label");
+    }
+  }
   private dataElement!: HTMLDivElement;
   private drawResponseInfo() {
     this.dataElement = document.createElement("div");
     addClass(this.dataElement, "yasr_response_chip");
+    // "6 results in 0.02 seconds" is announced after a run, while the focus stays in the editor
+    this.dataElement.setAttribute("role", "status");
     this.headerEl.appendChild(this.dataElement);
     this.updateResponseInfo();
   }
@@ -696,6 +868,7 @@ export class Yasr extends EventEmitter {
       removeClass(this.rootEl, "fullscreen");
       if (this.fullscreenBtn) this.fullscreenBtn.title = "Toggle fullscreen (F10)";
     }
+    this.emit("fullscreenChange", this.isFullscreen);
   }
 
   public getIsFullscreen() {
@@ -855,8 +1028,8 @@ export class Yasr extends EventEmitter {
   }
 
   static defaults: Config = getDefaults();
-  static plugins: { [key: string]: typeof Plugin & { defaults?: any } } = {};
-  static registerPlugin(name: string, plugin: typeof Plugin, enable = true) {
+  static plugins: { [key: string]: PluginConstructor } = {};
+  static registerPlugin(name: string, plugin: PluginConstructor, enable = true) {
     Yasr.plugins[name] = plugin;
     if (enable) {
       Yasr.defaults.plugins[name] = { enabled: true };
@@ -896,6 +1069,8 @@ export interface PluginConfig {
   dynamicConfig?: any;
   staticConfig?: any;
   enabled?: boolean;
+  /** Plugins read their own options here too, e.g. `plugins: { Geo: { defaultColor: "#ff5722" } }` */
+  [option: string]: any;
 }
 export interface Config {
   persistenceId: ((yasr: Yasr) => string) | string | null;
@@ -905,7 +1080,14 @@ export interface Config {
   persistencyExpire: number;
   getPlainQueryLinkToEndpoint: (() => string | undefined) | undefined;
   getDownloadFileName?: () => string | undefined;
+  /**
+   * Optional: whether the query that produced the shown answer is a query or an update. MatGUI sets it, so
+   * an update answered without content says "Update done" instead of an empty view.
+   */
+  getQueryMode?: () => "query" | "update" | undefined;
   plugins: { [pluginName: string]: PluginConfig };
+  /** Options of plugins that read them from here, keyed by the name the plugin is registered under (e.g. `Table`) */
+  pluginsOptions?: { [pluginName: string]: any };
   pluginOrder: string[];
   defaultPlugin: string;
 
@@ -943,7 +1125,7 @@ export interface Config {
   assistant?: AssistantHooks;
 }
 
-export function registerPlugin(name: string, plugin: typeof Plugin, enable = true) {
+export function registerPlugin(name: string, plugin: PluginConstructor, enable = true) {
   Yasr.plugins[name] = plugin;
   if (enable) {
     Yasr.defaults.plugins[name] = { enabled: true };
@@ -960,7 +1142,7 @@ Yasr.registerPlugin("boolean", YasrPluginBoolean.default as any);
 Yasr.registerPlugin("response", YasrPluginResponse.default as any);
 Yasr.registerPlugin("error", YasrPluginError.default as any);
 
-export type { Plugin, DownloadInfo } from "./plugins";
+export type { Plugin, PluginConstructor, DownloadInfo } from "./plugins";
 export type { DescribeOptions } from "./describe/DescribePanel";
 export type { DescribeDirection } from "./describe/resourceQuery";
 export { buildSubjectOfQuery, buildObjectOfQuery } from "./plugins/response/uriUtils";

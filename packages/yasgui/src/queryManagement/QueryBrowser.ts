@@ -65,6 +65,8 @@ export default class QueryBrowser {
 
   /** Set when the browser is shown as the "Queries" view of the side panel instead of an overlay drawer */
   private host?: SidePanel;
+  /** Where the fixed-position tooltip and context menus go (the overlay root is hidden in the side panel) */
+  private floatingHostEl?: HTMLElement;
   private saveTabButton?: HTMLButtonElement;
 
   private entrySignature(entry: FolderEntry): string {
@@ -89,6 +91,20 @@ export default class QueryBrowser {
       this.invalidateRenderCache();
       if (this.isOpen) void this.refresh();
     }
+  }
+
+  private handleDocumentKeydown = (e: KeyboardEvent) => {
+    // The side panel handles Escape itself
+    if (!this.isOpen || this.host) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      this.close();
+    }
+  };
+
+  /** Remove the listener on the page; called by `Yasgui.destroy()` */
+  public destroy() {
+    document.removeEventListener("keydown", this.handleDocumentKeydown);
   }
 
   constructor(yasgui: Yasgui) {
@@ -219,14 +235,7 @@ export default class QueryBrowser {
       if (e.target === this.rootEl) this.close();
     });
 
-    document.addEventListener("keydown", (e) => {
-      // The side panel handles Escape itself
-      if (!this.isOpen || this.host) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        this.close();
-      }
-    });
+    document.addEventListener("keydown", this.handleDocumentKeydown);
 
     this.close();
   }
@@ -244,8 +253,9 @@ export default class QueryBrowser {
     this.drawerEl.removeAttribute("role");
     this.drawerEl.removeAttribute("aria-modal");
     container.appendChild(this.drawerEl);
-    // The tooltip is position: fixed; keep it out of the hidden overlay root
-    sidePanel.getElement().appendChild(this.tooltipEl);
+    // The tooltip and the context menus are position: fixed; keep them out of the hidden overlay root
+    this.floatingHostEl = sidePanel.getElement();
+    this.floatingHostEl.appendChild(this.tooltipEl);
 
     this.saveTabButton = document.createElement("button");
     this.saveTabButton.type = "button";
@@ -635,11 +645,11 @@ export default class QueryBrowser {
   /**
    * Open a saved query of a workspace in a new tab, or select the tab that already has it open
    */
-  public async openQuery(workspaceId: string, queryId: string, queryLabel?: string) {
+  public async openQuery(workspaceId: string, queryId: string, queryLabel?: string, folderPath?: string) {
     const workspace = this.getWorkspaces().find((w) => w.id === workspaceId);
     if (!workspace) throw new Error("Selected workspace no longer exists");
     const backend = getWorkspaceBackend(workspace, { persistentConfig: this.yasgui.persistentConfig });
-    await this.openManagedQueryInNewTab(backend, backend.type, queryId, queryLabel, workspaceId);
+    await this.openManagedQueryInNewTab(backend, backend.type, queryId, queryLabel, workspaceId, folderPath);
   }
 
   private async openManagedQueryInNewTab(
@@ -648,6 +658,7 @@ export default class QueryBrowser {
     queryId: string,
     queryLabel?: string,
     workspaceId: string = this.selectedWorkspaceId!,
+    folderPath?: string,
   ) {
     const alreadyOpenTabId = this.findOpenManagedTabId(workspaceId, backendType, queryId);
     if (alreadyOpenTabId) {
@@ -671,6 +682,8 @@ export default class QueryBrowser {
       queryRef: queryRefFromId(backendType, queryId),
       lastSavedVersionRef: this.versionRefFromVersionTag(backendType, read.versionTag),
       lastSavedTextHash: hashQueryText(read.queryText),
+      // SPARQL query IRIs don't hold the folder: keep it for the breadcrumbs
+      ...(backendType === "sparql" && folderPath ? { folderPath } : {}),
     };
     tab.setManagedQueryMetadata(managedMetadata);
   }
@@ -932,6 +945,15 @@ export default class QueryBrowser {
                 }
               }
             }
+            if (backend.type === "sparql") {
+              // The query IRI stays the same: only the folder in the breadcrumbs changes
+              for (const tab of Object.values(this.yasgui._tabs)) {
+                const meta = tab.getManagedQueryMetadata();
+                if (!meta || meta.backendType !== "sparql" || meta.workspaceId !== this.selectedWorkspaceId) continue;
+                if ((meta.queryRef as { managedQueryIri?: string }).managedQueryIri !== entry.id) continue;
+                tab.setManagedQueryMetadata({ ...meta, folderPath: newFolderPath || undefined });
+              }
+            }
 
             this.queryPreviewById.delete(entry.id);
             this.folderEntriesById.clear();
@@ -971,7 +993,8 @@ export default class QueryBrowser {
 
     if (!menu.childElementCount) return;
 
-    this.rootEl.appendChild(menu);
+    this.hideTooltip();
+    (this.floatingHostEl || this.rootEl).appendChild(menu);
     this.queryContextMenuEl = menu;
 
     // Position near the cursor, clamping to the viewport.
@@ -1085,7 +1108,8 @@ export default class QueryBrowser {
 
     if (!menu.childElementCount) return;
 
-    this.rootEl.appendChild(menu);
+    this.hideTooltip();
+    (this.floatingHostEl || this.rootEl).appendChild(menu);
     this.queryContextMenuEl = menu;
 
     const VIEWPORT_PADDING = 4;
@@ -1218,7 +1242,7 @@ export default class QueryBrowser {
           return;
         }
 
-        await this.openManagedQueryInNewTab(backend, backend.type, entry.id, entry.label);
+        await this.openManagedQueryInNewTab(backend, backend.type, entry.id, entry.label, undefined, entry.parentId);
 
         this.closeAfterOpen();
       };
@@ -1363,7 +1387,14 @@ export default class QueryBrowser {
           this.addQueryRowActions(row, backend, entry);
 
           const activate = async () => {
-            await this.openManagedQueryInNewTab(backend, backend.type, entry.id, entry.label);
+            await this.openManagedQueryInNewTab(
+              backend,
+              backend.type,
+              entry.id,
+              entry.label,
+              undefined,
+              entry.parentId,
+            );
 
             this.closeAfterOpen();
           };
@@ -1389,6 +1420,8 @@ export default class QueryBrowser {
 
   public async refresh() {
     const runId = ++this.refreshRunId;
+    // The rows are drawn again: a hovered row is replaced without a mouseleave
+    this.hideTooltip();
     this.updateSaveTabButton();
     this.ensureWorkspaceSelection();
     this.renderWorkspaceSelect();

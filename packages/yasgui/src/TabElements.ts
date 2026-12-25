@@ -3,6 +3,7 @@ import TabContextMenu from "./TabContextMenu";
 import { hasClass, addClass, removeClass } from "@matdata/yasgui-utils";
 import sortablejs from "sortablejs";
 import { icon, iconButton, modKeyLabel } from "./icons";
+import { showToast } from "./dialogs";
 import "./TabElements.scss";
 
 export interface TabList {}
@@ -72,6 +73,11 @@ export class TabListEl {
       if (this.renameEl) this.renameEl.disabled = false;
     }
   }
+  private linkEl?: HTMLAnchorElement;
+  /** The focusable tab element (role "tab") */
+  public getLinkEl(): HTMLAnchorElement | undefined {
+    return this.linkEl;
+  }
   public draw(name: string) {
     this.tabEl = document.createElement("div");
     this.tabEl.setAttribute("role", "presentation");
@@ -95,9 +101,28 @@ export class TabListEl {
       // Don't handle Delete key if we're renaming the tab (input field is active)
       if (!this.tabEl) return;
       if (e.code === "Delete" && !this.tabEl.classList.contains("renaming")) {
-        handleDeleteTab();
+        if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+        e.preventDefault();
+        closeFromKeyboard();
       }
     });
+
+    // Delete on a focused tab: close it, keep the focus in the tab list and offer to undo
+    const closeFromKeyboard = () => {
+      const tab = this.yasgui.getTab(this.tabId);
+      if (!tab) return;
+      tab.once("close", () => {
+        const current = this.yasgui.getTab();
+        const link = current && this.tabList._tabs[current.getId()]?.getLinkEl();
+        link?.focus();
+        showToast(`Closed “${tab.getName()}”`, {
+          host: this.yasgui.rootEl,
+          duration: 8000,
+          action: { label: "Undo", onClick: () => this.yasgui.restoreLastTab() },
+        });
+      });
+      tab.close();
+    };
 
     const handleDeleteTab = (e?: MouseEvent) => {
       e?.preventDefault();
@@ -105,7 +130,10 @@ export class TabListEl {
     };
 
     const tabLinkEl = document.createElement("a");
+    this.linkEl = tabLinkEl;
     tabLinkEl.setAttribute("role", "tab");
+    // The close button is hidden from keyboard and screen readers: Delete closes the focused tab
+    tabLinkEl.setAttribute("aria-keyshortcuts", "Delete");
     tabLinkEl.href = "#" + this.tabId;
     tabLinkEl.id = "tab-" + this.tabId; // use the id for the tabpanel which is tabId to set the actual tab id
     // Note: draggable attribute removed - CSS user-select:none prevents text selection during drag
@@ -289,7 +317,7 @@ export class TabList {
     return currentTabIndex;
   }
   private handleKeydownArrowKeys = (e: KeyboardEvent) => {
-    if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
+    if (e.code === "ArrowLeft" || e.code === "ArrowRight" || e.code === "Home" || e.code === "End") {
       // Don't handle arrow keys if we're typing in the rename input field
       if (document.activeElement?.tagName === "INPUT") return;
       if (!this._tabsEl) return;
@@ -306,6 +334,10 @@ export class TabList {
       }
       if (e.code === "ArrowRight") {
         this.tabEntryIndex = (this.tabEntryIndex + 1) % numOfTabs;
+      }
+      if (e.code === "Home" || e.code === "End") {
+        e.preventDefault();
+        this.tabEntryIndex = e.code === "Home" ? 0 : numOfTabs - 1;
       }
       const newTabEntryDiv = this._tabsEl.children[this.tabEntryIndex];
       newTabEntryDiv?.children[0]?.setAttribute("tabindex", "0");

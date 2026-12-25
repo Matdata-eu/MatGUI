@@ -19,6 +19,10 @@ namespace Parser {
     type: "uri" | "literal" | "typed-literal" | "bnode";
     datatype?: string;
     "xml:lang"?: string;
+    /** RDF 1.2 base direction of a language-tagged literal ("ltr" or "rtl") */
+    "its:dir"?: string;
+    /** For an RDF 1.2 triple term: its subject, predicate and object. `value` then holds its text, `<<( s p o )>>` */
+    triple?: any;
   }
   export interface Binding {
     [varname: string]: BindingValue;
@@ -44,7 +48,7 @@ namespace Parser {
 }
 const applyMustacheToLiterals: Parser.PostProcessBinding = (binding: Parser.Binding) => {
   for (const lit in binding) {
-    if (binding[lit].type === "uri") continue;
+    if (binding[lit].type === "uri" || typeof binding[lit].value !== "string") continue;
     binding[lit].value = binding[lit].value.replace(/{{(.*?)}}/g, (variable) => {
       variable = variable.substring(2, variable.length - 2).trim();
       if (binding[variable]) {
@@ -252,7 +256,7 @@ class Parser {
   public getVariables(): string[] {
     const json = this.getAsJson();
 
-    if (json && json.head) return json.head.vars;
+    if (json && json.head) return json.head.vars || [];
 
     return [];
   }

@@ -9,7 +9,7 @@ import * as shareLink from "./linkUtils";
 import TabElements from "./TabElements";
 import { default as Yasqe, PartialConfig as YasqeConfig, RequestConfig } from "@matdata/yasqe";
 import { default as Yasr, Config as YasrConfig } from "@matdata/yasr";
-import { addClass, removeClass } from "@matdata/yasgui-utils";
+import { addClass, removeClass, ensureWebStorage } from "@matdata/yasgui-utils";
 import ChartPlugin from "@matdata/yasgui-chart-plugin";
 import ExplainPlugin from "@matdata/yasgui-explain-plugin";
 import GeoPlugin from "@matdata/yasgui-geo-plugin";
@@ -48,12 +48,13 @@ import "../../yasr/src/scss/global.scss";
 import "@matdata/yasgui-geo-plugin/dist/yasgui-compat.css";
 
 // Register plugins to Yasr
-Yasr.registerPlugin("Table", TablePlugin);
-Yasr.registerPlugin("Geo", GeoPlugin as any);
-Yasr.registerPlugin("Graph", GraphPlugin);
-Yasr.registerPlugin("Chart", ChartPlugin as any);
-Yasr.registerPlugin("Explain", ExplainPlugin as any);
-if (window) {
+// The Table and Graph plugins bring their own declarations of the plugin types, which differ from Yasr's
+Yasr.registerPlugin("Table", TablePlugin as any);
+Yasr.registerPlugin("Geo", GeoPlugin);
+Yasr.registerPlugin("Graph", GraphPlugin as any);
+Yasr.registerPlugin("Chart", ChartPlugin);
+Yasr.registerPlugin("Explain", ExplainPlugin);
+if (typeof window !== "undefined") {
   //We're storing yasqe and yasr as a member of Yasgui, but _also_ in the window
   //That way, we dont have to tweak e.g. pro plugins to register themselves to both
   //Yasgui.Yasr _and_ Yasr.
@@ -127,6 +128,11 @@ export interface Config<EndpointObject extends CatalogueItem = CatalogueItem> {
   yasqe: Partial<YasqeConfig>;
   yasr: YasrConfig;
   requestConfig: YasguiRequestConfig;
+  /**
+   * Other endpoints that may receive the credentials of `requestConfig` (basicAuth, bearerAuth, apiKeyAuth,
+   * oauth2Auth and headers). By default they are only sent to `requestConfig.endpoint`.
+   */
+  credentialEndpoints?: string[];
   contextMenuContainer: HTMLElement | undefined;
   theme?: Theme;
   showThemeToggle?: boolean;
@@ -268,22 +274,28 @@ export class Yasgui extends EventEmitter {
   public static Tab = Tab;
   /** In-app alert, confirm and toast, in the MatGUI style, for plugins and embedding pages */
   public static dialogs = dialogs;
-  constructor(parent: HTMLElement, config: PartialConfig) {
+  constructor(parent: HTMLElement, config: PartialConfig = {}) {
     super();
+    // Without storage (e.g. a sandboxed iframe) keep the state in memory instead of failing to start
+    ensureWebStorage();
     this.rootEl = document.createElement("div");
     addClass(this.rootEl, "yasgui");
     parent.appendChild(this.rootEl);
+    if (Yasgui.parentHasNoHeight(parent)) addClass(this.rootEl, "yasgui--contentHeight");
     setDialogHost(this.rootEl);
+    Yasgui.instances.push(this);
+    Yasgui.lastActiveInstance = this;
+    // The instance the user works in last gets the page-wide shortcuts (Ctrl+K, Ctrl+B, F8, ...)
+    this.rootEl.addEventListener("focusin", this.markActive);
+    this.rootEl.addEventListener("pointerdown", this.markActive);
 
     this.config = merge({}, Yasgui.defaults, config);
 
-    // Initialize theme manager
-    this.themeManager = new ThemeManager(this.rootEl);
-    if (this.config.theme) {
-      this.themeManager.setTheme(this.config.theme);
-    }
+    // Initialize theme manager. `theme` is the initial theme: a theme the user picked wins.
+    this.themeManager = new ThemeManager(this.rootEl, this.config.theme);
     this.themeManager.listenToSystemTheme();
     this.persistentConfig = new PersistentConfig(this);
+    this.warnOnSharedStorage();
 
     // Set persistentConfig reference in ThemeManager so it can access CodeMirror theme preference
     this.themeManager.setPersistentConfig(this.persistentConfig);
@@ -410,6 +422,56 @@ export class Yasgui extends EventEmitter {
       }, 300);
     }
   }
+  /**
+   * Whether the container is drawn but has no height of its own (its height comes from its content, which is
+   * still empty). MatGUI then takes a minimum height instead of collapsing; in a container with a height it
+   * stays inside that height.
+   */
+  private static parentHasNoHeight(parent: HTMLElement): boolean {
+    if (typeof parent.getClientRects !== "function" || !parent.getClientRects().length) return false;
+    return parent.getBoundingClientRect().height < 1;
+  }
+
+  /** Instances on the page that are not destroyed, in the order they were created */
+  private static instances: Yasgui[] = [];
+  private static lastActiveInstance: Yasgui | undefined;
+  private markActive = () => {
+    Yasgui.lastActiveInstance = this;
+  };
+
+  /**
+   * Whether a page-wide keyboard shortcut is meant for this instance: the key was pressed inside it, or with
+   * nothing focused (the page body) while this is the instance used last. Keys typed in the host page's own
+   * fields are left alone.
+   */
+  public isKeyboardTarget(event: Event): boolean {
+    const target = event.target as Node | null;
+    if (target && this.rootEl.contains(target)) return true;
+    // Inside a shadow root the event is retargeted to the host element; look at the real target
+    const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+    if (path.includes(this.rootEl)) return true;
+    const nothingFocused =
+      !target || target === document.body || target === document.documentElement || target === document;
+    if (!nothingFocused) return false;
+    const active =
+      Yasgui.lastActiveInstance && Yasgui.instances.includes(Yasgui.lastActiveInstance)
+        ? Yasgui.lastActiveInstance
+        : Yasgui.instances[Yasgui.instances.length - 1];
+    return active === this;
+  }
+
+  /** Two instances that save under the same key overwrite each other's tabs; say how to avoid that */
+  private warnOnSharedStorage() {
+    const storageId = this.persistentConfig.getStorageId();
+    if (!storageId) return;
+    const other = Yasgui.instances.find((y) => y !== this && y.persistentConfig?.getStorageId() === storageId);
+    if (other) {
+      console.warn(
+        `Two MatGUI instances on this page save their tabs under the same key ("${storageId}"), so they overwrite each other. Give each container element its own id, or set a different \`persistenceId\` per instance.`,
+      );
+    }
+  }
+
   /** The `?workspace=` URL of the page, removed from the address bar so a reload does not ask again */
   private takeWorkspaceUrlFromLink(): string | undefined {
     if (typeof window === "undefined" || !window.location) return undefined;
@@ -752,7 +814,18 @@ export class Yasgui extends EventEmitter {
   public toggleTheme(): Theme {
     return this.themeManager.toggleTheme();
   }
+  /**
+   * Remove the instance: its elements, the listeners it added to the page, and its root element, so a new
+   * instance can be created in the same container (for example when a single-page app navigates away and back).
+   * What the user saved stays in local storage.
+   */
   public destroy() {
+    Yasgui.instances = Yasgui.instances.filter((y) => y !== this);
+    if (Yasgui.lastActiveInstance === this) Yasgui.lastActiveInstance = undefined;
+    this.rootEl.removeEventListener("focusin", this.markActive);
+    this.rootEl.removeEventListener("pointerdown", this.markActive);
+    this.themeManager.destroy();
+    this.queryBrowser.destroy();
     this.removeAllListeners();
     this.endpointDescribe?.destroy();
     this.sparqlAnything?.destroy();
@@ -770,6 +843,9 @@ export class Yasgui extends EventEmitter {
     this._tabs = {};
 
     while (this.rootEl.firstChild) this.rootEl.firstChild.remove();
+    this.rootEl.remove();
+    // Dialogs of the next instance (or the page) should not look for this one
+    if (Yasgui.instances.length) setDialogHost(Yasgui.instances[Yasgui.instances.length - 1].rootEl);
   }
   public static linkUtils = shareLink;
   public static Yasr = Yasr;

@@ -128,7 +128,12 @@ export default class AiAssistant {
     const results = tab.getYasr()?.results;
     const error = results?.getError();
     if (error) return { source: "endpoint", status: error.status, message: error.text || error.statusText };
-    if (results && !results.getBoolean?.() && results.getVariables().length && !(results.getBindings() || []).length) {
+    if (
+      results &&
+      !results.getBoolean?.() &&
+      (results.getVariables() || []).length &&
+      !(results.getBindings() || []).length
+    ) {
       return { source: "noResults" };
     }
     return undefined;

@@ -24,6 +24,14 @@ declare module "@tarekraafat/autocomplete.js" {
       destination?: Element;
       position?: "afterend" | "beforebegin" | "afterbegin" | "beforeend";
       element?: "ul";
+      /** Replaces the built-in keyboard navigation; called each time the list is rendered */
+      navigation?: (
+        event: Event,
+        input: HTMLInputElement,
+        resultsList: HTMLUListElement,
+        onSelection: (feedback: any) => void,
+        list: { matches: number; list: any[] },
+      ) => void;
     };
     maxResults?: number;
     highlight?: boolean;

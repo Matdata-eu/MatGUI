@@ -30,6 +30,7 @@ This comprehensive guide covers everything developers need to know to integrate,
   - [Vue](#vue)
   - [Angular](#angular)
   - [Using YASQE and YASR Separately](#using-yasqe-and-yasr-separately)
+  - [Embedding Checklist](#embedding-checklist)
 - [Configuration](#configuration)
   - [Matgui Configuration](#matgui-configuration)
     - [Example Configuration](#example-configuration)
@@ -66,8 +67,8 @@ This comprehensive guide covers everything developers need to know to integrate,
       - [`getTab(tabId?: string): Tab | undefined`](#gettabtabid-string-tab--undefined)
       - [`addTab(select?: boolean, config?: PartialTabConfig): Tab`](#addtabselect-boolean-config-partialtabconfig-tab)
       - [`selectTabId(tabId: string): void`](#selecttabidtabid-string-void)
-      - [`closeTab(tab: Tab): void`](#closetabtab-tab-void)
-      - [`getTabs(): { [tabId: string]: Tab }`](#gettabs--tabid-string-tab-)
+      - [`getTabs(): Tab[]`](#gettabs-tab)
+      - [`destroy(): void`](#destroy-void)
       - [`setTheme(theme: 'light' | 'dark'): void`](#setthemetheme-light--dark-void)
       - [`getTheme(): 'light' | 'dark'`](#gettheme-light--dark)
       - [`toggleTheme(): 'light' | 'dark'`](#toggletheme-light--dark)
@@ -92,7 +93,7 @@ This comprehensive guide covers everything developers need to know to integrate,
       - [`query(): Promise<any>`](#query-promiseany)
       - [`abortQuery(): void`](#abortquery-void)
       - [`format(): void`](#format-void)
-      - [`getPrefixes(): Prefixes`](#getprefixes-prefixes)
+      - [`getPrefixesFromQuery(): Prefixes`](#getprefixesfromquery-prefixes)
       - [`addPrefixes(prefixes: Prefixes): void`](#addprefixesprefixes-prefixes-void)
       - [`removePrefixes(): void`](#removeprefixes-void)
   - [Yasr Class](#yasr-class)
@@ -100,7 +101,7 @@ This comprehensive guide covers everything developers need to know to integrate,
       - [`setResponse(response: any, duration?: number): void`](#setresponseresponse-any-duration-number-void)
       - [`draw(): void`](#draw-void)
       - [`selectPlugin(pluginName: string): void`](#selectpluginpluginname-string-void)
-      - [`getPlugins(): { [name: string]: Plugin }`](#getplugins--name-string-plugin-)
+      - [`plugins: { [name: string]: Plugin }`](#plugins--name-string-plugin-)
       - [`executeQuery(query: string, options?: PluginQueryOptions): Promise<any>`](#executequeryquery-string-options-pluginqueryoptions-promiseany)
       - [`download(filename?: string): void`](#downloadfilename-string-void)
 - [Events](#events)
@@ -137,7 +138,6 @@ This comprehensive guide covers everything developers need to know to integrate,
   - [Repository](#repository)
 - [Using the Geo Plugin](#using-the-geo-plugin)
   - [Installation](#installation-2)
-  - [Registering the Plugin](#registering-the-plugin)
   - [Quick Configuration](#quick-configuration)
   - [Key Features](#key-features-1)
   - [Options Reference](#options-reference)
@@ -407,6 +407,7 @@ Basic integration in a static HTML page:
 <!DOCTYPE html>
 <html>
 <head>
+  <meta charset="utf-8" />
   <link rel="stylesheet" href="https://unpkg.com/@matdata/yasgui/build/yasgui.min.css" />
 </head>
 <body>
@@ -493,10 +494,11 @@ function YasguiComponent() {
       });
     }
 
-    // Cleanup
+    // Cleanup: remove MatGUI and its page listeners. Needed when the component unmounts, and in development,
+    // where React StrictMode mounts every component twice.
     return () => {
-      // Yasgui doesn't require explicit cleanup
-      // but you can add custom cleanup logic here
+      yasguiRef.current?.destroy();
+      yasguiRef.current = null;
     };
   }, []);
 
@@ -540,7 +542,8 @@ export default {
     });
 
     onUnmounted(() => {
-      // Cleanup if needed
+      // Remove MatGUI and its page listeners
+      yasgui?.destroy();
       yasgui = null;
     });
 
@@ -565,7 +568,7 @@ Integration with Angular:
 
 ```typescript
 // yasgui.component.ts
-import { Component, OnInit, ElementRef, ViewChild } from '@angular/core';
+import { Component, OnInit, OnDestroy, ElementRef, ViewChild } from '@angular/core';
 import Yasgui from '@matdata/yasgui';
 import '@matdata/yasgui/build/yasgui.min.css';
 
@@ -574,11 +577,11 @@ import '@matdata/yasgui/build/yasgui.min.css';
   template: '<div #yasguiContainer style="height: 100vh"></div>',
   styleUrls: ['./yasgui.component.css']
 })
-export class YasguiComponent implements OnInit {
+export class YasguiComponent implements OnInit, OnDestroy {
   @ViewChild('yasguiContainer', { static: true }) 
   yasguiContainer!: ElementRef;
   
-  private yasgui: any;
+  private yasgui?: Yasgui;
 
   ngOnInit(): void {
     this.yasgui = new Yasgui(this.yasguiContainer.nativeElement, {
@@ -587,14 +590,15 @@ export class YasguiComponent implements OnInit {
       }
     });
 
-    this.yasgui.on('query', (instance: any, tab: any) => {
+    this.yasgui.on('query', (instance, tab) => {
       console.log('Query executed:', tab.getName());
     });
   }
 
   ngOnDestroy(): void {
-    // Cleanup
-    this.yasgui = null;
+    // Remove MatGUI and its page listeners
+    this.yasgui?.destroy();
+    this.yasgui = undefined;
   }
 }
 ```
@@ -606,8 +610,14 @@ You can use the query editor and results viewer independently:
 ```javascript
 import Yasqe from '@matdata/yasqe';
 import Yasr from '@matdata/yasr';
+import TablePlugin from '@matdata/yasgui-table-plugin';
 import '@matdata/yasqe/build/yasqe.min.css';
 import '@matdata/yasr/build/yasr.min.css';
+import '@matdata/yasgui-table-plugin/dist/yasgui-table-plugin.min.css';
+
+// @matdata/yasr itself only has the boolean, response and error views. Register the views you want
+// (npm install @matdata/yasgui-table-plugin), before creating the Yasr instance.
+Yasr.registerPlugin('Table', TablePlugin);
 
 // Create query editor
 const yasqe = new Yasqe(document.getElementById('yasqe'), {
@@ -619,7 +629,8 @@ const yasqe = new Yasqe(document.getElementById('yasqe'), {
 
 // Create results viewer
 const yasr = new Yasr(document.getElementById('yasr'), {
-  prefixes: yasqe.getPrefixes()
+  // Prefixes for shortening IRIs: a function is evaluated when the results are drawn
+  prefixes: () => yasqe.getPrefixesFromQuery()
 });
 
 // Connect them
@@ -630,6 +641,23 @@ yasqe.on('queryResponse', (yasqe, response, duration) => {
 // Execute query
 yasqe.query();
 ```
+
+### Embedding Checklist
+
+MatGUI is a whole application. When you put it in a page of your own, check these points:
+
+- **Container height.** MatGUI fills the height of its container and stays inside it, so give the container a height: `height: 600px`, or `height: 100%` on the container and all its parents for a full page. A container without a height of its own makes MatGUI take a minimum height (800px, at most the window height) instead. On short screens such as phones the editor takes at most a third of the window, so the results keep room.
+- **Several instances, or several pages of one site.** Each instance saves its tabs and settings in `localStorage` under `persistenceId`. By default this is `yagui_` plus the id of the closest element with an id, so give each container its own `id`, or set a different `persistenceId` per instance. Instances that share a key overwrite each other's tabs; MatGUI warns about this in the console. Use `persistenceId: null` to save nothing. (Before 6.19 the default ignored the parents' ids and every instance used `yagui_`; saved tabs move to the new key automatically the first time.)
+- **Cleanup.** Call `yasgui.destroy()` when your page or component goes away (single-page apps, React effects, Vue `onUnmounted`, Angular `ngOnDestroy`). It removes MatGUI's elements and the listeners it added to the page, so a new instance can be created in the same container. What the user saved stays in `localStorage`.
+- **The URL hash.** MatGUI reads share links (`#query=...&endpoint=...`) from the page URL and removes the hash once it opened one. Any other hash, such as an anchor or the route of a hash router, is left alone. `populateFromUrl: false` turns share links off.
+- **Theme.** `theme` sets the initial theme; a theme the user picks wins and is remembered. MatGUI sets `data-theme` on its own element, and also on `<html>` for dialogs that open at the end of the page, unless your page already has a `data-theme` on `<html>`: then that one is left alone.
+- **Keyboard shortcuts.** Shortcuts such as `Ctrl+K`, `Ctrl+B`, `Ctrl+S` and `F8` only act on the instance the user is working in (or, with nothing focused, the one used last), and never while the user types in a field of your page.
+- **First visit.** The "How MatGUI works" tour opens on a first visit. Set `quickStartOnFirstVisit: false` to keep it only in the help menu. `showBrand`, `showCommandPalette`, `showThemeToggle`, `showQuickStart`, `showWhatsNew`, `helpUrl: false` and `ai: { enabled: false }` hide the other parts of the top bar.
+- **Fonts.** MatGUI uses Geist and JetBrains Mono; load them in your page (for example from Google Fonts), or it falls back to the system fonts.
+- **Server-side rendering.** The packages need a browser (`window`, `document`): importing `@matdata/yasgui` or `@matdata/yasqe` on a server fails. In frameworks that render on the server, import MatGUI in the browser only, for example with `const { default: Yasgui } = await import('@matdata/yasgui')` inside `useEffect`/`onMounted`, or `next/dynamic` with `ssr: false` in Next.js.
+- **Sandboxed iframes.** In an iframe without `allow-same-origin`, or where the user blocks site storage, MatGUI works with an in-memory storage: tabs and settings are kept until the page closes.
+- **Web components (shadow DOM).** MatGUI works inside an open shadow root: load `yasgui.min.css` inside the shadow root (a `<link>` next to the container) and also in the main document, because the settings window opens at the end of the page.
+- **TypeScript.** The packages include their type declarations. `new Yasgui(el)`, `Yasr.registerPlugin('Name', PluginClass)` and `class MyPlugin implements Plugin` type check without casts.
 
 ---
 
@@ -651,6 +679,10 @@ interface Config {
 
   // Copy endpoint to new tabs
   copyEndpointOnNewTab: boolean;  // default: true
+
+  // Other endpoints that may receive the credentials and headers of requestConfig
+  // (by default only requestConfig.endpoint receives them)
+  credentialEndpoints?: string[];
 
   // Default tab name
   tabName: string;  // default: "Query"
@@ -674,7 +706,9 @@ interface Config {
   // Auto-create first tab on init
   autoAddOnInit: boolean;  // default: true
 
-  // Persistence ID for localStorage
+  // Key prefix under which tabs and settings are saved in localStorage; null saves nothing.
+  // Default: "yagui_" + the id of the closest element with an id (the container or one of its parents).
+  // Set it per instance when several instances share a page without ids of their own.
   persistenceId: string | ((yasgui: Yasgui) => string) | null;
 
   // Persistence labels
@@ -696,7 +730,7 @@ interface Config {
   // Context menu container element
   contextMenuContainer?: HTMLElement;
 
-  // Theme: 'light' or 'dark'
+  // Initial theme, 'light' or 'dark', instead of the operating system's. A theme the user picks wins.
   theme?: 'light' | 'dark';
 
   // Show theme toggle button
@@ -787,9 +821,9 @@ const yasgui = new Yasgui(document.getElementById('yasgui'), {
     showQueryButton: true
   },
   
-  // YASR config
+  // YASR config (plugin names are case sensitive: Table, response, Geo, Graph, Chart, Explain)
   yasr: {
-    defaultPlugin: 'table',
+    defaultPlugin: 'Table',
     maxPersistentResponseSize: 500000
   }
 });
@@ -850,11 +884,9 @@ interface YasqeConfig {
   // Request configuration
   requestConfig: RequestConfig;
 
-  // Autocomplete configuration
-  autocomplete: {
-    enabled: boolean;
-    completerConfigs: CompleterConfig[];
-  };
+  // Names of the autocompleters to turn on. All built-in ones (prefixes, properties, classes, variables,
+  // functions, lov) are registered and on by default; Yasqe.registerAutocompleter() adds your own.
+  autocompleters: string[];
 
   // Editor height
   editorHeight: string;  // default: '300px'
@@ -891,14 +923,8 @@ SELECT ?label WHERE {
     }
   },
   
-  autocomplete: {
-    enabled: true,
-    completerConfigs: [
-      { name: 'prefixes', enabled: true },
-      { name: 'properties', enabled: true },
-      { name: 'classes', enabled: true }
-    ]
-  }
+  // Only these autocompleters (default: all registered ones)
+  autocompleters: ['prefixes', 'properties', 'classes', 'variables']
 });
 ```
 
@@ -1413,17 +1439,23 @@ YASR (results viewer) specific configuration options:
 
 ```typescript
 interface YasrConfig {
-  // Default plugin to use
+  // View to use when it can show the results, by its registered name (case sensitive: 'Table', 'Geo', ...)
   defaultPlugin?: string;
 
-  // Plugin configurations
+  // Order of the view buttons, by registered name
+  pluginOrder: string[];
+
+  // Plugin configurations, keyed by registered name. `enabled: false` hides a view; plugins also read their
+  // own options here (e.g. Geo: { defaultColor: '#ff5722' })
   plugins: {
     [pluginName: string]: {
-      // Plugin-specific options
-      // Priority for plugin selection (higher = preferred)
-      priority?: number;
+      enabled?: boolean;
+      [option: string]: any;
     };
   };
+
+  // Options of plugins that read them from here (the table plugin: pluginsOptions.Table)
+  pluginsOptions?: { [pluginName: string]: any };
 
   // Prefixes for result display
   prefixes?: Prefixes;
@@ -1438,8 +1470,8 @@ interface YasrConfig {
   persistenceLabelConfig: string;
   persistenceLabelResponse: string;
 
-  // Download filename
-  downloadFilename?: string | ((yasr: Yasr) => string);
+  // Base name of downloaded files (without extension)
+  getDownloadFileName?: () => string | undefined;
 
   // Error renderers
   errorRenderers?: ErrorRenderer[];
@@ -1463,21 +1495,20 @@ wired up. When using YASR standalone, you must provide your own implementation.
 
 ```javascript
 import Yasr from '@matdata/yasr';
+import TablePlugin from '@matdata/yasgui-table-plugin';
+import GraphPlugin from '@matdata/yasgui-graph-plugin';
+
+// Standalone, @matdata/yasr only has the boolean, response and error views: install and register the
+// others first (MatGUI's @matdata/yasgui already includes Table, Geo, Graph, Chart and Explain)
+Yasr.registerPlugin('Table', TablePlugin);
+Yasr.registerPlugin('Graph', GraphPlugin);
 
 const yasr = new Yasr(document.getElementById('yasr'), {
-  defaultPlugin: 'table',
+  defaultPlugin: 'Table',
+  pluginOrder: ['Table', 'Graph', 'response'],
   
-  plugins: {
-    table: {
-      priority: 10,
-      pageSize: 50
-    },
-    graph: {
-      priority: 5
-    },
-    response: {
-      priority: 1
-    }
+  pluginsOptions: {
+    Table: { displayConfig: { uriDisplayMode: 'abbreviated' } }
   },
   
   prefixes: {
@@ -1488,9 +1519,7 @@ const yasr = new Yasr(document.getElementById('yasr'), {
   
   maxPersistentResponseSize: 1000000,  // 1MB
   
-  downloadFilename: (yasr) => {
-    return `results-${new Date().toISOString()}.csv`;
-  }
+  getDownloadFileName: () => `results-${new Date().toISOString().slice(0, 10)}`
 });
 ```
 
@@ -1547,7 +1576,7 @@ interface RequestConfig {
   // Default graphs
   defaultGraphs?: string[];
 
-  // Custom headers
+  // Custom headers, sent to requestConfig.endpoint only (see credentialEndpoints)
   headers?: { [key: string]: string };
 
   // Custom arguments (URL parameters)
@@ -1673,7 +1702,17 @@ const yasgui = new Yasgui(document.getElementById("yasgui"), {
 });
 ```
 
-**Important:** When using programmatic configuration, the credentials will be used for that initial request, but YASGUI will store them in the endpoint-based configuration. Any subsequent tab that uses the same endpoint will automatically use these credentials.
+**Important:** Credentials in `requestConfig` (`basicAuth`, `bearerAuth`, `apiKeyAuth`, `oauth2Auth` and `headers`) are sent to the configured `requestConfig.endpoint` only, in every tab that uses that endpoint. When the user switches a tab to another endpoint, or opens another endpoint from a share link, they are not sent. They are not stored in the browser either. To send them to more endpoints, list those in `credentialEndpoints`:
+
+```javascript
+const yasgui = new Yasgui(document.getElementById("yasgui"), {
+  requestConfig: {
+    endpoint: "https://api.example.com/sparql",
+    bearerAuth: { token: "..." }
+  },
+  credentialEndpoints: ["https://api.example.com/sparql-other"]
+});
+```
 
 #### Managing Endpoint Configurations
 
@@ -1842,7 +1881,7 @@ const yasgui = new Yasgui(document.getElementById("yasgui"), {
 
 #### Disabling Authentication
 
-To disable authentication:
+To remove credentials that were set on a tab with `setRequestConfig` (they are also removed when the tab switches to another endpoint):
 
 ```javascript
 tab.setRequestConfig({
@@ -2298,10 +2337,14 @@ YASGUI supports both light and dark themes with comprehensive customization opti
 ```javascript
 // Set initial theme
 const yasgui = new Yasgui(element, {
-  theme: 'dark',           // 'light' or 'dark'
+  theme: 'dark',           // 'light' or 'dark': used until the user picks a theme
   showThemeToggle: true    // Show/hide theme toggle button (default: true)
 });
 ```
+
+`theme` is the initial theme, used instead of the operating system's. Once the user picks a theme with the toggle or in the settings, their choice wins on later visits. To force a theme on every load, call `yasgui.setTheme()` after creating the instance (this also saves it as the user's choice).
+
+MatGUI sets `data-theme="light|dark"` on its own element, and on `<html>` for dialogs and menus that open at the end of the page. When your page already has a `data-theme` attribute on `<html>`, MatGUI leaves it alone.
 
 **Programmatic Theme Control:**
 
@@ -2335,7 +2378,7 @@ The selected theme is automatically saved to localStorage under the key `yasgui_
 
 **System Theme Detection:**
 
-If no theme is explicitly set and no saved preference exists, YASGUI will:
+If neither the `theme` option nor a saved preference sets a theme, YASGUI will:
 1. Check the system's color scheme preference (`prefers-color-scheme` media query)
 2. Apply dark theme if system prefers dark mode
 3. Apply light theme otherwise
@@ -2482,24 +2525,23 @@ Select a tab by ID.
 yasgui.selectTabId('tab-123');
 ```
 
-##### `closeTab(tab: Tab): void`
+##### `getTabs(): Tab[]`
 
-Close a tab.
+Get all open tabs, as an array. Close one with `tab.close()`.
 
 ```javascript
-const tab = yasgui.getTab();
-yasgui.closeTab(tab);
+yasgui.getTabs().forEach((tab) => {
+  console.log('Tab:', tab.getId(), tab.getName());
+});
+yasgui.getTab()?.close(); // close the current tab
 ```
 
-##### `getTabs(): { [tabId: string]: Tab }`
+##### `destroy(): void`
 
-Get all tabs.
+Remove the instance: its elements, its root element and the listeners it added to the page. Call it when the component that holds MatGUI goes away; a new instance can then be created in the same container. Saved tabs and settings stay in `localStorage`.
 
 ```javascript
-const allTabs = yasgui.getTabs();
-Object.keys(allTabs).forEach(id => {
-  console.log('Tab:', allTabs[id].getName());
-});
+yasgui.destroy();
 ```
 
 ##### `setTheme(theme: 'light' | 'dark'): void`
@@ -2788,12 +2830,12 @@ Format the query using the selected formatter.
 yasqe.format();
 ```
 
-##### `getPrefixes(): Prefixes`
+##### `getPrefixesFromQuery(): Prefixes`
 
-Get defined prefixes in the query.
+Get the prefixes declared in the query.
 
 ```javascript
-const prefixes = yasqe.getPrefixes();
+const prefixes = yasqe.getPrefixesFromQuery();
 console.log('Prefixes:', prefixes);
 ```
 
@@ -2846,13 +2888,13 @@ Select a specific plugin.
 yasr.selectPlugin('table');
 ```
 
-##### `getPlugins(): { [name: string]: Plugin }`
+##### `plugins: { [name: string]: Plugin }`
 
-Get all registered plugins.
+The plugin instances of this results viewer, by registered name. `Yasr.plugins` (static) holds the registered plugin classes.
 
 ```javascript
-const plugins = yasr.getPlugins();
-console.log('Available plugins:', Object.keys(plugins));
+console.log('Available plugins:', Object.keys(yasr.plugins));
+const table = yasr.plugins.Table;
 ```
 
 ##### `executeQuery(query: string, options?: PluginQueryOptions): Promise<any>`
@@ -2942,6 +2984,7 @@ yasgui.on('queryBefore', (instance, tab) => {
   console.log('Query about to start on tab:', tab.getName());
 });
 
+// Also fires after a failed or aborted query: check the results (e.g. tab.getYasr().results) for an error
 yasgui.on('queryResponse', (instance, tab) => {
   console.log('Query completed on tab:', tab.getName());
 });
@@ -3157,6 +3200,9 @@ interface Plugin<Options = any> {
   // Provide download functionality
   download?(filename?: string): DownloadInfo | undefined;
 }
+```
+
+In TypeScript, `import Yasr, { Plugin } from '@matdata/yasr'` and write `class MyPlugin implements Plugin { ... }`. Yasr creates the plugin with `new MyPlugin(yasr)`; register the class with `Yasr.registerPlugin('MyPlugin', MyPlugin)` (no cast needed).
 
 #### Background Queries from Plugins
 
@@ -3343,12 +3389,7 @@ Yasr.registerPlugin('MyCustomPlugin', MyCustomPlugin);
 const yasr = new Yasr(element);
 ```
 
-Or register for a specific YASR instance:
-
-```javascript
-const yasr = new Yasr(element);
-yasr.registerPlugin('MyCustomPlugin', MyCustomPlugin);
-```
+`registerPlugin` is static: a plugin is registered for every Yasr instance created afterwards (in MatGUI, `Yasgui.Yasr.registerPlugin(...)` before `new Yasgui(...)`). There is no per-instance registration; hide a view in one instance with `plugins: { MyCustomPlugin: { enabled: false } }`.
 
 #### Step 3: Configure Plugin
 
@@ -3743,6 +3784,8 @@ The Graph Plugin is a specialized YASR plugin for visualizing SPARQL CONSTRUCT a
 
 ### Installation
 
+MatGUI (`@matdata/yasgui`) already includes the graph plugin, registered as `Graph`: there is nothing to install. The steps below are for standalone Yasr and legacy yasgui only.
+
 **NPM:**
 
 ```bash
@@ -3750,20 +3793,18 @@ npm install @matdata/yasgui-graph-plugin
 ```
 
 ```javascript
-import Yasgui from '@matdata/yasgui';
+import Yasr from '@matdata/yasr';
 import GraphPlugin from '@matdata/yasgui-graph-plugin';
 
-Yasgui.Yasr.registerPlugin('Graph', GraphPlugin);
-
-const yasgui = new Yasgui(document.getElementById('yasgui'));
+Yasr.registerPlugin('Graph', GraphPlugin);
 ```
 
 **CDN (UMD):**
 
 ```html
-<!-- YASGUI -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@matdata/yasgui/build/yasgui.min.css">
-<script src="https://cdn.jsdelivr.net/npm/@matdata/yasgui/build/yasgui.min.js"></script>
+<!-- Legacy yasgui (Zazuko) -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@zazuko/yasgui/build/yasgui.min.css">
+<script src="https://cdn.jsdelivr.net/npm/@zazuko/yasgui/build/yasgui.min.js"></script>
 
 <!-- Graph Plugin -->
 <script src="https://cdn.jsdelivr.net/npm/@matdata/yasgui-graph-plugin/dist/yasgui-graph-plugin.min.js"></script>
@@ -4066,7 +4107,7 @@ The Geo Plugin is a YASR plugin that renders geographic SPARQL results on an int
 
 ### Installation
 
-MatGUI (`@matdata/yasgui`) already includes the geo plugin, registered as `Geo`: there is nothing to install or register. The steps below are for another Yasgui, such as `@zazuko/yasgui`.
+MatGUI (`@matdata/yasgui`) already includes the geo plugin, registered as `Geo`: there is nothing to install or register. Registering it again under another name (such as `geo`) adds a second map view. The steps below are for standalone Yasr and legacy yasgui only.
 
 **npm:**
 
@@ -4075,17 +4116,16 @@ npm install @matdata/yasgui-geo-plugin
 ```
 
 ```javascript
-import Yasgui from '@zazuko/yasgui';
+import Yasr from '@matdata/yasr';            // standalone Yasr
+// or: import Yasgui from '@zazuko/yasgui'; and use Yasgui.Yasr
 import GeoPlugin from '@matdata/yasgui-geo-plugin';
 
-Yasgui.Yasr.registerPlugin('Geo', GeoPlugin);
-
-const yasgui = new Yasgui(document.getElementById('yasgui'));
+Yasr.registerPlugin('Geo', GeoPlugin);
 ```
 
 The plugin imports its CSS and Leaflet, which need a browser. In a server-rendered framework, load it on the client only (for example with a dynamic `import()`).
 
-**CDN (IIFE bundle):**
+**CDN (IIFE bundle, legacy yasgui):**
 
 The package ships a minified IIFE bundle with Leaflet included, and its stylesheet:
 
@@ -4093,7 +4133,8 @@ The package ships a minified IIFE bundle with Leaflet included, and its styleshe
 <!doctype html>
 <html>
 <head>
-  <!-- YASGUI -->
+  <meta charset="utf-8" />
+  <!-- Legacy yasgui (Zazuko) -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@zazuko/yasgui@4.6.2/build/yasgui.min.css" />
   <script src="https://cdn.jsdelivr.net/npm/@zazuko/yasgui@4.6.2/build/yasgui.min.js"></script>
   <!-- Geo Plugin -->
@@ -4116,9 +4157,11 @@ The package ships a minified IIFE bundle with Leaflet included, and its styleshe
 
 ### Quick Configuration
 
-Yasr gives a plugin the options stored under the name it was registered with (`Geo` in MatGUI). Set them on `Yasgui.Yasr.defaults` before creating Yasgui; Yasgui does not pass `yasr.plugins` from the `new Yasgui()` config on to the results of each tab:
+The plugin reads its options under the name it is registered with, `Geo` in MatGUI. Set them on the Yasr defaults before creating the instance; Yasgui doesn't pass `yasr.plugins` from the `new Yasgui()` config on to the results of each tab:
 
 ```javascript
+import Yasgui from '@matdata/yasgui';
+
 Object.assign(Yasgui.Yasr.defaults.plugins.Geo, {
   defaultColor: '#ff5722',
   defaultBasemap: 'ESRI Light Gray',
@@ -4127,11 +4170,13 @@ Object.assign(Yasgui.Yasr.defaults.plugins.Geo, {
   clustering: true,
   permalink: true,
 });
+// Open SELECT results with coordinates on the map first
+Yasgui.Yasr.defaults.defaultPlugin = 'Geo';
 
 const yasgui = new Yasgui(document.getElementById('yasgui'));
 ```
 
-From geo plugin 1.5.0 on, options under the registered name work; the lower-case `geo` name that older versions read still applies too.
+Geo plugin 1.5.0 and later read the options under the registered name; older versions read them under `geo`, which 1.5.0 still honours.
 
 ### Key Features
 
@@ -4363,7 +4408,7 @@ SELECT ?name ?wkt ?date WHERE {
 ### Troubleshooting
 
 **Geo plugin tab not appearing:**
-- Outside MatGUI, ensure `Yasgui.Yasr.registerPlugin('Geo', GeoPlugin)` is called **before** creating the `Yasgui` instance.
+- In MatGUI the plugin is already registered as `Geo`; don't register it again. For standalone Yasr, call `Yasr.registerPlugin('Geo', GeoPlugin)` **before** creating the instance.
 - Verify the query returns at least one geometry binding (WKT literal, GeoJSON, etc.) or a `?lat`/`?lon` pair with `latLonAutoDetect: true`.
 - Check the browser console for JavaScript errors.
 
@@ -4638,17 +4683,18 @@ The Table Plugin is a high-performance YASR plugin for rendering SPARQL SELECT r
 
 ### Installation
 
-The Table Plugin ships with `@matdata/yasgui`. If you are building a standalone integration, install it from npm:
+The Table Plugin ships with `@matdata/yasgui` and is registered as `Table`: there is nothing to install. Only for standalone Yasr (`@matdata/yasr`) or legacy yasgui, install and register it:
 
 ```bash
 npm install @matdata/yasgui-table-plugin
 ```
 
 ```javascript
-import Yasgui from '@matdata/yasgui';
+import Yasr from '@matdata/yasr';
 import TablePlugin from '@matdata/yasgui-table-plugin';
+import '@matdata/yasgui-table-plugin/dist/yasgui-table-plugin.min.css';
 
-Yasgui.Yasr.registerPlugin('Table', TablePlugin);
+Yasr.registerPlugin('Table', TablePlugin);
 ```
 
 ### Key Features
@@ -4672,36 +4718,36 @@ Yasgui.Yasr.registerPlugin('Table', TablePlugin);
 
 ### Configuration Options
 
+The plugin reads its options from `pluginsOptions.Table` (the name it is registered under, with a capital T). Set them on the Yasr defaults before creating the instance:
+
 ```javascript
-const yasgui = new Yasgui(document.getElementById('yasgui'), {
-  yasr: {
-    pluginsOptions: {
-      table: {
-        displayConfig: {
-          uriDisplayMode: 'abbreviated',   // 'full' or 'abbreviated'
-          showDatatypes: true,             // Show datatype annotations
-          ellipsisMode: true,              // Truncate long cell content
-          smartFormatters: true,           // Apply suffix-based formatters
-          decimalPlaces: 2,                // Fraction digits for float/double/decimal (omit for raw values)
-        },
-        persistenceEnabled: true,          // Save user preferences
-        exportFormats: ['tsv', 'csv', 'markdown'],
+Yasgui.Yasr.defaults.pluginsOptions = {
+  Table: {
+    displayConfig: {
+      uriDisplayMode: 'abbreviated',   // 'full' or 'abbreviated'
+      showDatatypes: true,             // Show datatype annotations
+      ellipsisMode: true,              // Truncate long cell content
+      smartFormatters: true,           // Apply suffix-based formatters
+      decimalPlaces: 2,                // Fraction digits for float/double/decimal (omit for raw values)
+    },
+    persistenceEnabled: true,          // Save user preferences
+    exportFormats: ['tsv', 'csv', 'markdown'],
 
-        // Developer adapter: transform a URI into a custom href
-        uriHrefAdapter: (uri) => `https://browser.example.org/?uri=${encodeURIComponent(uri)}`,
+    // Developer adapter: transform a URI into a custom href
+    uriHrefAdapter: (uri) => `https://browser.example.org/?uri=${encodeURIComponent(uri)}`,
 
-        // Developer adapter: transform an entire binding set before rendering
-        bindingSetAdapter: (bindingSet) => bindingSet,
-      }
-    }
+    // Developer adapter: transform an entire binding set before rendering
+    bindingSetAdapter: (bindingSet) => bindingSet,
   }
-});
+};
+
+const yasgui = new Yasgui(document.getElementById('yasgui'));
 ```
 
 ### Event API
 
 ```javascript
-const tablePlugin = yasgui.getTab().yasr.plugins.table;
+const tablePlugin = yasgui.getTab().getYasr().plugins.Table;
 
 tablePlugin.on('search', (data) => {
   console.log(`Filtered to ${data.filteredCount} of ${data.totalCount} rows`);
@@ -4740,19 +4786,21 @@ The Chart Plugin ([`@matdata/yasgui-chart-plugin`](https://www.npmjs.com/package
 
 ### Installation
 
+MatGUI already includes it: there is nothing to install. For standalone Yasr:
+
 ```bash
 npm install @matdata/yasgui-chart-plugin
 ```
 
 ```typescript
-import Yasgui from '@matdata/yasgui';
+import Yasr from '@matdata/yasr';
 import ChartPlugin from '@matdata/yasgui-chart-plugin';
 import '@matdata/yasgui-chart-plugin/dist/yasgui-chart-plugin.min.css';
 
-Yasgui.Yasr.registerPlugin('Chart', ChartPlugin);
+Yasr.registerPlugin('Chart', ChartPlugin);
 ```
 
-Or load `dist/yasgui-chart-plugin.min.js` (and its CSS) from a CDN; the bundle registers itself as `Chart` when `window.Yasgui` exists.
+Or, with legacy yasgui, load `dist/yasgui-chart-plugin.min.js` (and its CSS) from a CDN; the bundle registers itself as `Chart` when `window.Yasgui` exists.
 
 ### Behaviour
 

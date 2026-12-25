@@ -5,15 +5,21 @@ export type Theme = "light" | "dark";
 
 export class ThemeManager {
   private static STORAGE_KEY = "yasgui_theme";
+  /** Marks a data-theme on <html> as set by MatGUI, so it may change it again */
+  private static OWNER_ATTRIBUTE = "data-yasgui-theme";
   private storage: YStorage;
   private currentTheme: Theme;
   private rootElement: HTMLElement;
   private persistentConfig?: PersistentConfig;
+  /** Theme of the `theme` option: used until the user picks one, instead of the system theme */
+  private initialTheme?: Theme;
+  private systemThemeQuery?: MediaQueryList;
 
-  constructor(rootElement: HTMLElement) {
+  constructor(rootElement: HTMLElement, initialTheme?: Theme) {
     this.storage = new YStorage("yasgui");
     this.rootElement = rootElement;
-    this.currentTheme = this.getStoredTheme() || this.getSystemTheme();
+    if (initialTheme === "light" || initialTheme === "dark") this.initialTheme = initialTheme;
+    this.currentTheme = this.getStoredTheme() || this.getDefaultTheme();
     this.applyTheme(this.currentTheme);
   }
 
@@ -48,10 +54,13 @@ export class ThemeManager {
     return this.getStoredTheme() || "system";
   }
 
-  /** Forget the theme the user picked and follow the operating system again */
+  /**
+   * Forget the theme the user picked and follow the operating system again (or the `theme` option of the
+   * embedding page, when it sets one)
+   */
   public followSystem(): void {
     this.storage.remove(ThemeManager.STORAGE_KEY);
-    this.currentTheme = this.getSystemTheme();
+    this.currentTheme = this.getDefaultTheme();
     this.applyTheme(this.currentTheme);
   }
 
@@ -71,8 +80,14 @@ export class ThemeManager {
     // Set data-theme attribute on root element
     this.rootElement.setAttribute("data-theme", theme);
 
-    // Also set on document root for global styles
-    document.documentElement.setAttribute("data-theme", theme);
+    // Also on the document root, for dialogs and menus that open at the end of the page. A data-theme the host
+    // page set itself is left alone: the page may style itself with it.
+    const html = document.documentElement;
+    const pageValue = html.getAttribute("data-theme");
+    if (pageValue === null || html.hasAttribute(ThemeManager.OWNER_ATTRIBUTE)) {
+      html.setAttribute("data-theme", theme);
+      html.setAttribute(ThemeManager.OWNER_ATTRIBUTE, "");
+    }
 
     // Update Yasqe CodeMirror theme
     this.updateCodeMirrorTheme(theme);
@@ -113,6 +128,11 @@ export class ThemeManager {
     return null;
   }
 
+  /** The theme when the user has not picked one: the `theme` option, otherwise the operating system's */
+  private getDefaultTheme(): Theme {
+    return this.initialTheme || this.getSystemTheme();
+  }
+
   /**
    * Detect system theme preference
    */
@@ -127,17 +147,24 @@ export class ThemeManager {
    * Listen for system theme changes
    */
   public listenToSystemTheme(): void {
-    if (window.matchMedia) {
-      const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-      mediaQuery.addEventListener("change", (e) => {
-        // Only update if user hasn't manually set a theme
-        if (!this.storage.get(ThemeManager.STORAGE_KEY)) {
-          const newTheme = e.matches ? "dark" : "light";
-          this.currentTheme = newTheme;
-          this.applyTheme(newTheme);
-        }
-      });
+    if (window.matchMedia && !this.systemThemeQuery) {
+      this.systemThemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+      this.systemThemeQuery.addEventListener("change", this.handleSystemThemeChange);
     }
+  }
+
+  private handleSystemThemeChange = (e: MediaQueryListEvent) => {
+    // Only when neither the user nor the embedding page chose a theme
+    if (this.initialTheme || this.storage.get(ThemeManager.STORAGE_KEY)) return;
+    const newTheme = e.matches ? "dark" : "light";
+    this.currentTheme = newTheme;
+    this.applyTheme(newTheme);
+  };
+
+  /** Stop following the system theme; called by `Yasgui.destroy()` */
+  public destroy(): void {
+    this.systemThemeQuery?.removeEventListener("change", this.handleSystemThemeChange);
+    this.systemThemeQuery = undefined;
   }
 
   /**

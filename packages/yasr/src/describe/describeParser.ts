@@ -181,3 +181,18 @@ export function pickTypes(iri: string, triples: DescribeTriple[]): string[] {
   }
   return types;
 }
+
+const XSD = "http://www.w3.org/2001/XMLSchema#";
+const FLOATING_POINT_TYPES = new Set([XSD + "double", XSD + "float"]);
+
+/**
+ * The value of a literal as shown in the panel: doubles and floats in plain notation (5.0970903E1 shows as
+ * 50.970903), every other literal as written. The tooltip keeps the value as received.
+ */
+export function displayLiteralValue(term: { value: string; datatype?: string }): string {
+  if (!term.datatype || !FLOATING_POINT_TYPES.has(term.datatype)) return term.value;
+  const trimmed = term.value.trim();
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)) return term.value; // INF, NaN, or not a number
+  const number = Number(trimmed);
+  return Number.isFinite(number) ? String(number) : term.value;
+}

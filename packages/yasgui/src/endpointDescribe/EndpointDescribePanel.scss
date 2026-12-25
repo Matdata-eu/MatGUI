@@ -241,6 +241,20 @@
       padding: 4px 0;
     }
 
+    &__categoryWrap {
+      position: relative;
+
+      > .yasgui-describe__run-all {
+        position: absolute;
+        top: 9px;
+        right: 0;
+      }
+
+      > .yasgui-describe__category > .yasgui-describe__category-summary {
+        padding-right: 72px;
+      }
+    }
+
     &__category-summary {
       display: flex;
       align-items: center;

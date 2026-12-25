@@ -509,7 +509,20 @@ export abstract class EditorFacade {
   }
 
   public refresh() {
+    this.syncRoot();
     this.view.requestMeasure();
+  }
+
+  /**
+   * The editor finds the document or shadow root it lives in (where it puts its styles) when it is created.
+   * MatGUI creates editors before they are attached to the page, so inside a shadow root (a web component) the
+   * editor would style the main document instead; move it to the root it is in now.
+   */
+  public syncRoot() {
+    const root = this.view.dom.getRootNode();
+    if (typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot && this.view.root !== root) {
+      this.view.setRoot(root);
+    }
   }
 
   public setSize(width: number | string | null, height: number | string | null) {

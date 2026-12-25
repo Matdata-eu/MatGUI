@@ -95,19 +95,32 @@
   .yasr_fallback_info:not(:empty) {
     flex-shrink: 0;
     margin-top: 5px;
-    border: 1px solid #d1d1d1;
+    border: 1px solid var(--yasr-ui-line, #d1d1d1);
+    border-radius: var(--yasr-ui-radius-sm, 4px);
     padding: 0.5rem;
-    background: #f7f7f7;
+    background: var(--yasr-ui-sunken, #f7f7f7);
+    color: var(--yasr-ui-ink, inherit);
     p {
       margin: 0;
     }
   }
 
-  .yasr_noRows {
+  .yasr_noRows,
+  .yasr_notice {
     margin: 0;
     padding: 2rem 1rem;
     text-align: center;
     color: var(--yasr-ui-ink-muted);
+  }
+
+  .yasr_notice + .yasr_noticeDetail {
+    margin: 0 auto;
+    padding: 0 1rem 1rem;
+    max-width: 60rem;
+    text-align: center;
+    color: var(--yasr-ui-ink-muted);
+    white-space: pre-wrap;
+    font-family: inherit;
   }
 
   .yasr_help_variable {
@@ -203,6 +216,9 @@
     left: 0;
     right: 0;
     bottom: 0;
+    // Fill the space between top and bottom: "height: 100%" would make it as high as the window, whatever its top
+    height: auto;
+    min-height: 0;
     z-index: 9999;
     background: white;
     margin: 0;

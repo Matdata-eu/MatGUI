@@ -15,7 +15,7 @@ const IS_NAME_START = new RegExp(`[${NAME_START}]`);
 const IS_NAME_CHAR = new RegExp(`[${NAME_CHAR}]`);
 const NCNAME = new RegExp(`^[${NAME_START}][${NAME_CHAR}]*$`);
 // Characters XML 1.0 can't hold at all, not even escaped
-const INVALID_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/;
+const INVALID_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
 
 /**
  * Split a predicate IRI into namespace and local name, where the local name is the longest valid NCName at the end.

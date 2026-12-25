@@ -26,15 +26,18 @@ export default class TabContextMenu {
   private reOpenOldTab!: HTMLElement;
   private rootEl: HTMLElement;
   private tabRef: TabListEl | undefined; // Need to store it due to scrolling updates
+  /** The element that had the focus when the menu opened (the tab); it gets it back on Escape */
+  private returnFocusEl: HTMLElement | null = null;
   constructor(yasgui: Yasgui, rootEl: HTMLElement) {
     this.yasgui = yasgui;
     this.rootEl = rootEl;
     document.addEventListener("click", this.handleContextClick);
-    document.addEventListener("keyup", this.closeConfigMenu);
   }
   private getMenuItemEl(text?: string) {
     const item = document.createElement("li");
     addClass(item, "context-menu-item");
+    item.setAttribute("role", "menuitem");
+    item.tabIndex = -1;
     // Make sure hitting 'rmb' multiple times doesn't close the menu
     item.addEventListener("contextmenu", (event) => {
       event.stopPropagation();
@@ -46,6 +49,14 @@ export default class TabContextMenu {
     this.contextEl = document.createElement("div");
     const dropDownList = document.createElement("ul");
     addClass(dropDownList, "context-menu-list");
+    dropDownList.setAttribute("role", "menu");
+    dropDownList.setAttribute("aria-label", "Tab actions");
+    dropDownList.addEventListener("keydown", this.handleMenuKeydown);
+    // Tabbing away closes the menu
+    dropDownList.addEventListener("focusout", (event) => {
+      const next = event.relatedTarget as Node | null;
+      if (next && !dropDownList.contains(next)) this.closeConfigMenu();
+    });
 
     this.newTabEl = this.getMenuItemEl("New Tab");
     // We can set the function for addTab here already, as it doesn't need any outside data
@@ -75,7 +86,9 @@ export default class TabContextMenu {
     dropDownList.appendChild(this.saveAsRqFileEl);
     dropDownList.appendChild(this.copyManagedQueryUriEl);
     // Add divider
-    dropDownList.appendChild(document.createElement("hr"));
+    const divider = document.createElement("hr");
+    divider.setAttribute("role", "separator");
+    dropDownList.appendChild(divider);
     dropDownList.appendChild(this.closeTabEl);
     dropDownList.appendChild(this.closeOtherTabsEl);
     dropDownList.appendChild(this.reOpenOldTab);
@@ -99,8 +112,55 @@ export default class TabContextMenu {
     }
   };
 
+  /** Menu keyboard pattern: arrows, Home and End move, Enter and Space choose, Escape closes */
+  private handleMenuKeydown = (event: KeyboardEvent) => {
+    const items = Array.from(this.contextEl.querySelectorAll<HTMLElement>("[role=menuitem]"));
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    const focusAt = (i: number) => items[(i + items.length) % items.length]?.focus();
+    switch (event.key) {
+      case "ArrowDown":
+        focusAt(index + 1);
+        break;
+      case "ArrowUp":
+        focusAt(index < 0 ? -1 : index - 1);
+        break;
+      case "Home":
+        focusAt(0);
+        break;
+      case "End":
+        focusAt(-1);
+        break;
+      case "Enter":
+      case " ": {
+        const item = items[index];
+        if (item && item.getAttribute("aria-disabled") !== "true") {
+          const returnTo = this.returnFocusEl;
+          item.click();
+          this.closeConfigMenu();
+          // Unless the action moved the focus (rename, a dialog), go back to the tab
+          if (!document.activeElement || document.activeElement === document.body) returnTo?.focus();
+        }
+        break;
+      }
+      case "Escape": {
+        const returnTo = this.returnFocusEl;
+        this.closeConfigMenu();
+        returnTo?.focus();
+        break;
+      }
+      case "Tab":
+        this.closeConfigMenu();
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   public openConfigMenu(currentTabId: string, currentTabEl: TabListEl, event: MouseEvent) {
     if (!currentTabEl.tabEl) return;
+    this.returnFocusEl = currentTabEl.tabEl.querySelector<HTMLElement>("[role=tab]");
     this.draw(this.rootEl);
     this.tabRef = currentTabEl;
     const tab = this.yasgui.getTab(currentTabId);
@@ -183,9 +243,15 @@ export default class TabContextMenu {
     } else {
       addClass(this.reOpenOldTab, "disabled");
     }
+    for (const item of Array.from(this.contextEl.querySelectorAll(".context-menu-item.disabled"))) {
+      item.setAttribute("aria-disabled", "true");
+    }
+    // The focus moves into the menu, so it works from the keyboard (context menu key) as well as the mouse
+    this.contextEl.querySelector<HTMLElement>("[role=menuitem]:not([aria-disabled=true])")?.focus();
   }
   public closeConfigMenu = () => {
     this.tabRef = undefined;
+    this.returnFocusEl = null;
     if (this.contextEl) this.contextEl.remove();
   };
 
@@ -195,7 +261,6 @@ export default class TabContextMenu {
   }
   public unregisterEventListeners() {
     document.removeEventListener("click", this.handleContextClick);
-    document.removeEventListener("keyup", this.closeConfigMenu);
   }
   public destroy() {
     this.unregisterEventListeners();

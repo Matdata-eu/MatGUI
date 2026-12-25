@@ -131,6 +131,36 @@ describe("Web workspaces", function () {
     expect(await workspaces()).to.have.length(1);
   });
 
+  it("shows the right-click menu of a query in the side panel (issue 303)", async function () {
+    await openWithLink();
+    await page.waitForSelector(".yasgui-dialog__message");
+    await page.click(".yasgui-dialog__button--primary");
+    await page.waitForFunction(() =>
+      Array.from(document.querySelectorAll(".yasgui-query-browser__tree-label")).some(
+        (el) => el.textContent === "Count everything",
+      ),
+    );
+    const row = await page.evaluateHandle(
+      () =>
+        Array.from(document.querySelectorAll(".yasgui-query-browser__tree-label")).find(
+          (el) => el.textContent === "Count everything",
+        )!,
+    );
+    await (row as puppeteer.ElementHandle<Element>).hover();
+    await page.waitForSelector(".yasgui-query-browser__tooltip.open");
+    await (row as puppeteer.ElementHandle<Element>).click({ button: "right" });
+    await page.waitForSelector(".yasgui-query-browser__context-menu", { visible: true });
+    const menu = await page.$eval(".yasgui-query-browser__context-menu", (el) => ({
+      items: Array.from(el.querySelectorAll("li")).map((li) => li.textContent),
+      height: el.getBoundingClientRect().height,
+      tooltipOpen: !!document.querySelector(".yasgui-query-browser__tooltip.open"),
+    }));
+    expect(menu.items).to.include("Copy URI");
+    expect(menu.height).to.be.greaterThan(0);
+    // The preview of the hovered query doesn't stay on top of the menu
+    expect(menu.tooltipOpen).to.equal(false);
+  });
+
   it("adds nothing when the user declines or the workspace cannot be loaded", async function () {
     await openWithLink();
     await page.waitForSelector(".yasgui-dialog__message");

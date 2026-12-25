@@ -380,8 +380,9 @@ $minTabHeight: 56px;
           display: flex;
           align-items: center;
           justify-content: center;
-          width: 22px;
-          height: 22px;
+          // 24x24: the minimum touch target (WCAG 2.5.8)
+          width: 24px;
+          height: 24px;
           margin-left: 4px;
           border-radius: 4px;
           color: var(--yasgui-ink-muted, #56606c);

@@ -65,7 +65,10 @@ export default class SidePanel {
       className: "yasgui-sidePanel__railButton yasgui-sidePanel__expand",
       title: `Open side panel (${modKeyLabel()}+B)`,
     });
-    expand.addEventListener("click", () => this.show());
+    expand.addEventListener("click", () => {
+      this.show();
+      this.keepFocusInPanel();
+    });
     this.railEl.appendChild(expand);
     const railDivider = document.createElement("div");
     addClass(railDivider, "yasgui-sidePanel__railDivider");
@@ -108,7 +111,13 @@ export default class SidePanel {
     this.resizerEl = document.createElement("div");
     addClass(this.resizerEl, "yasgui-sidePanel__resizer");
     this.resizerEl.title = "Drag to resize, double-click to reset";
-    this.resizerEl.addEventListener("mousedown", this.startResize);
+    // A focusable splitter: drag it with a mouse, pen or finger, or move it with the arrow keys
+    this.resizerEl.setAttribute("role", "separator");
+    this.resizerEl.setAttribute("aria-orientation", "vertical");
+    this.resizerEl.setAttribute("aria-label", "Resize the side panel (arrow keys)");
+    this.resizerEl.tabIndex = 0;
+    this.resizerEl.addEventListener("pointerdown", this.startResize);
+    this.resizerEl.addEventListener("keydown", this.handleResizerKeydown);
     this.resizerEl.addEventListener("dblclick", () => {
       this.state.width = DEFAULT_WIDTH;
       this.apply();
@@ -132,10 +141,9 @@ export default class SidePanel {
   private handleGlobalKeydown = (event: KeyboardEvent) => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     if (event.key.toLowerCase() !== "b" || !this.views.size) return;
-    const target = event.target as Node | null;
-    if (!target || !(this.yasgui.rootEl.contains(target) || target === document.body)) return;
+    if (!this.yasgui.isKeyboardTarget(event)) return;
     // Inside a text field Ctrl+B is left alone; the query editor is not one of those
-    const el = target as HTMLElement;
+    const el = ((typeof event.composedPath === "function" && event.composedPath()[0]) || event.target) as HTMLElement;
     if (el.closest?.("input, textarea, [contenteditable='true']") && !el.closest?.(".yasqe")) return;
     event.preventDefault();
     if (this.state.open && !this.state.collapsed) {
@@ -183,7 +191,10 @@ export default class SidePanel {
 
     const railButton = iconButton(iconName, label, { className: "yasgui-sidePanel__railButton" });
     railButton.dataset.view = view;
-    railButton.addEventListener("click", () => this.show(view));
+    railButton.addEventListener("click", () => {
+      this.show(view);
+      this.keepFocusInPanel();
+    });
     this.railEl.insertBefore(railButton, next ? next.railButton : null);
 
     const container = document.createElement("div");
@@ -275,6 +286,17 @@ export default class SidePanel {
     this.state.open = true;
     this.state.collapsed = false;
     this.apply();
+  }
+
+  /**
+   * After a rail button opened the panel: the rail is hidden now, so when the focus was on it (or a view did not
+   * move it, as the AI view does), it goes to the tab of the view that is shown
+   */
+  private keepFocusInPanel() {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== document.body && active.getClientRects().length > 0) return;
+    const entry = this.views.get(this.effectiveView() as SidePanelView);
+    (entry?.tabButton.getClientRects().length ? entry.tabButton : entry?.container)?.focus();
   }
 
   public close() {
@@ -376,32 +398,47 @@ export default class SidePanel {
   /**
    * Resizing
    */
-  private startResize = (event: MouseEvent) => {
+  private startResize = (event: PointerEvent) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     event.preventDefault();
     addClass(this.rootEl, "resizing");
-    document.documentElement.addEventListener("mousemove", this.doResize);
-    document.documentElement.addEventListener("mouseup", this.stopResize);
+    document.documentElement.addEventListener("pointermove", this.doResize);
+    document.documentElement.addEventListener("pointerup", this.stopResize);
+    document.documentElement.addEventListener("pointercancel", this.stopResize);
   };
 
-  private doResize = (event: MouseEvent) => {
-    const left = this.rootEl.getBoundingClientRect().left;
+  private setResizeWidth(width: number) {
     const max = Math.min(MAX_WIDTH, this.yasgui.rootEl.getBoundingClientRect().width * 0.6);
-    const width = Math.max(MIN_WIDTH, Math.min(max, event.clientX - left));
-    this.state.width = Math.round(width);
+    this.state.width = Math.round(Math.max(MIN_WIDTH, Math.min(max, width)));
     this.rootEl.style.setProperty("--yasgui-side-panel-width", `${this.state.width}px`);
+  }
+
+  private doResize = (event: PointerEvent) => {
+    this.setResizeWidth(event.clientX - this.rootEl.getBoundingClientRect().left);
+  };
+
+  /** Arrow left/right make the panel narrower/wider (Shift: in larger steps) */
+  private handleResizerKeydown = (event: KeyboardEvent) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const step = (event.shiftKey ? 100 : 20) * (event.key === "ArrowLeft" ? -1 : 1);
+    this.setResizeWidth(this.state.width + step);
+    this.apply();
   };
 
   private stopResize = () => {
     removeClass(this.rootEl, "resizing");
-    document.documentElement.removeEventListener("mousemove", this.doResize);
-    document.documentElement.removeEventListener("mouseup", this.stopResize);
+    document.documentElement.removeEventListener("pointermove", this.doResize);
+    document.documentElement.removeEventListener("pointerup", this.stopResize);
+    document.documentElement.removeEventListener("pointercancel", this.stopResize);
     this.apply();
   };
 
   public destroy() {
     document.removeEventListener("keydown", this.handleGlobalKeydown);
-    document.documentElement.removeEventListener("mousemove", this.doResize);
-    document.documentElement.removeEventListener("mouseup", this.stopResize);
+    document.documentElement.removeEventListener("pointermove", this.doResize);
+    document.documentElement.removeEventListener("pointerup", this.stopResize);
+    document.documentElement.removeEventListener("pointercancel", this.stopResize);
     this.listeners = [];
     this.rootEl.remove();
   }

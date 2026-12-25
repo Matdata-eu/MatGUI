@@ -9,10 +9,10 @@ import {
   unfoldBlockAt,
 } from "./editor/folding";
 import { getPrefixesFromQuery, addPrefixes, removePrefixes, Prefixes } from "./prefixUtils";
-import { getPreviousNonWsToken, getNextNonWsToken, getCompleteToken } from "./tokenUtils";
+import { getPreviousNonWsToken, getNextNonWsToken, getCompleteToken, isPunctuationToken } from "./tokenUtils";
 import { Storage as YStorage } from "@matdata/yasgui-utils";
 import queryString from "query-string";
-import tooltip from "./tooltip";
+import tooltip, { hideTooltip } from "./tooltip";
 import { addClass, removeClass } from "@matdata/yasgui-utils";
 import * as Sparql from "./sparql";
 
@@ -23,6 +23,7 @@ import getDefaults from "./defaults";
 import { EditorFacade, EditorOptions } from "./editor/facade";
 import { runMode as runTokenizer } from "./editor/tokenizerRunner";
 import type { Position, Token, TokenizerState } from "./editor/tokenizerRunner";
+import { resolveIri } from "../grammar/tokenizer";
 import type { ExtraKeys } from "./editor/keymap";
 import type { HintFn, HintList } from "./editor/autocompletion";
 import { isCompletionActive, openCompletion, hideCompletion } from "./editor/autocompletion";
@@ -66,6 +67,9 @@ export interface Yasqe {
   off(eventName: "saveManagedQuery", handler: () => void): void;
   on(eventName: "downloadRqFile", handler: () => void): void;
   off(eventName: "downloadRqFile", handler: () => void): void;
+  /** The editor went into or out of fullscreen */
+  on(eventName: "fullscreenChange", handler: (instance: Yasqe, isFullscreen: boolean) => void): void;
+  off(eventName: "fullscreenChange", handler: (instance: Yasqe, isFullscreen: boolean) => void): void;
   on(eventName: "change", handler: (instance: Yasqe, changeObj?: any) => void): void;
   off(eventName: "change", handler: (instance: Yasqe, changeObj?: any) => void): void;
   on(eventName: "changes", handler: (instance: Yasqe) => void): void;
@@ -124,9 +128,15 @@ export class Yasqe extends EditorFacade {
   private static storageNamespace = "triply";
   public autocompleters: { [name: string]: Autocompleter.Completer | undefined } = {};
   private prevQueryValid = false;
+  /** The query text as it was last loaded (initial value or setValue), see [[formatBeforeRun]] */
+  private loadedValue: string | undefined;
   public queryValid = true;
   /** The first syntax error of the query, set by [[checkSyntax]] (undefined when the query is valid) */
-  public syntaxError: { line: number; message: string } | undefined;
+  /**
+   * The first problem of the query: a syntax error, a query that ends too early ("incomplete"),
+   * or an empty query. Undefined when the query is valid.
+   */
+  public syntaxError: { line: number; message: string; kind?: "error" | "incomplete" | "empty" } | undefined;
   public lastQueryDuration: number | undefined;
   private req: Request | undefined;
   private abortController: AbortController | undefined;
@@ -213,7 +223,13 @@ export class Yasqe extends EditorFacade {
 
     if (this.config.resizeable) this.drawResizer();
     if (this.config.collapsePrefixesOnLoad) this.collapsePrefixes(true);
+    this.loadedValue = this.getValue();
     this.registerEventListeners();
+  }
+  /** Replaces the whole query, e.g. when a saved query is opened. */
+  public setValue(value: string) {
+    super.setValue(value);
+    this.loadedValue = value;
   }
   private handleHashChange = () => {
     this.config.consumeShareLink?.(this);
@@ -643,17 +659,20 @@ export class Yasqe extends EditorFacade {
     };
 
     // Close hamburger menu when clicking outside
-    document.addEventListener("click", (e) => {
-      if (
-        this.hamburgerMenu &&
-        this.hamburgerBtn &&
-        !this.hamburgerMenu.contains(e.target as Node) &&
-        !this.hamburgerBtn.contains(e.target as Node)
-      ) {
-        this.closeHamburgerMenu();
-      }
-    });
+    document.removeEventListener("click", this.handleHamburgerOutsideClick);
+    document.addEventListener("click", this.handleHamburgerOutsideClick);
   }
+
+  private handleHamburgerOutsideClick = (e: MouseEvent) => {
+    if (
+      this.hamburgerMenu &&
+      this.hamburgerBtn &&
+      !this.hamburgerMenu.contains(e.target as Node) &&
+      !this.hamburgerBtn.contains(e.target as Node)
+    ) {
+      this.closeHamburgerMenu();
+    }
+  };
 
   private toggleHamburgerMenu() {
     if (!this.hamburgerMenu || !this.hamburgerBtn) return;
@@ -949,6 +968,7 @@ export class Yasqe extends EditorFacade {
       this.fullscreenBtn?.setAttribute("title", "Toggle fullscreen (F11)");
     }
     this.refresh();
+    this.emit("fullscreenChange", this.isFullscreen);
   }
   public getIsFullscreen() {
     return this.isFullscreen;
@@ -1269,20 +1289,37 @@ export class Yasqe extends EditorFacade {
     addClass(chip, "horizontalResizeChip");
     this.horizontalResizeWrapper.appendChild(chip);
     this.horizontalResizeWrapper.title = "Drag to resize, double-click to show the whole query";
-    this.horizontalResizeWrapper.addEventListener("mousedown", this.initDrag, false);
+    // A focusable splitter: drag it with a mouse, pen or finger, or move it with the arrow keys
+    this.horizontalResizeWrapper.setAttribute("role", "separator");
+    this.horizontalResizeWrapper.setAttribute("aria-orientation", "horizontal");
+    this.horizontalResizeWrapper.setAttribute("aria-label", "Resize the editor (arrow keys)");
+    this.horizontalResizeWrapper.tabIndex = 0;
+    this.horizontalResizeWrapper.addEventListener("pointerdown", this.initDrag, false);
+    this.horizontalResizeWrapper.addEventListener("keydown", this.handleResizerKeydown);
     this.horizontalResizeWrapper.addEventListener("dblclick", this.expandEditor);
     this.rootEl.appendChild(this.horizontalResizeWrapper);
   }
   // Pointer position and editor height when the drag started: the editor grows or shrinks by exactly
   // as much as the pointer moves, so it doesn't jump on the first move
   private dragStart?: { y: number; height: number };
-  private initDrag = (event: MouseEvent) => {
+  private initDrag = (event: PointerEvent) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     // Don't select text while dragging
     event.preventDefault();
     this.dragStart = { y: event.clientY, height: this.getWrapperElement().getBoundingClientRect().height };
     addClass(this.horizontalResizeWrapper, "resizing");
-    document.documentElement.addEventListener("mousemove", this.doDrag, false);
-    document.documentElement.addEventListener("mouseup", this.stopDrag, false);
+    document.documentElement.addEventListener("pointermove", this.doDrag, false);
+    document.documentElement.addEventListener("pointerup", this.stopDrag, false);
+    document.documentElement.addEventListener("pointercancel", this.stopDrag, false);
+  };
+  /** Arrow up/down make the editor smaller/larger (Shift: in larger steps) */
+  private handleResizerKeydown = (event: KeyboardEvent) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const step = (event.shiftKey ? 100 : 20) * (event.key === "ArrowUp" ? -1 : 1);
+    const height = this.getWrapperElement().getBoundingClientRect().height + step;
+    this.getWrapperElement().style.height = Math.max(60, Math.round(height)) + "px";
+    this.finishResize();
   };
   private calculateDragOffset(event: MouseEvent, rootEl: HTMLElement) {
     let parentOffset = 0;
@@ -1296,7 +1333,7 @@ export class Yasqe extends EditorFacade {
     }
     return event.clientY - parentOffset - this.rootEl.offsetTop + scrollOffset;
   }
-  private doDrag = (event: MouseEvent) => {
+  private doDrag = (event: PointerEvent) => {
     const height = this.dragStart
       ? this.dragStart.height + event.clientY - this.dragStart.y
       : this.calculateDragOffset(event, this.rootEl);
@@ -1305,8 +1342,13 @@ export class Yasqe extends EditorFacade {
   private stopDrag = () => {
     removeClass(this.horizontalResizeWrapper, "resizing");
     this.dragStart = undefined;
-    document.documentElement.removeEventListener("mousemove", this.doDrag, false);
-    document.documentElement.removeEventListener("mouseup", this.stopDrag, false);
+    document.documentElement.removeEventListener("pointermove", this.doDrag, false);
+    document.documentElement.removeEventListener("pointerup", this.stopDrag, false);
+    document.documentElement.removeEventListener("pointercancel", this.stopDrag, false);
+    this.finishResize();
+  };
+  /** Store the new height and redraw, after a drag or a key press on the splitter */
+  private finishResize() {
     this.emit("resize", this.getWrapperElement().style.height);
     if (this.getStorageId() && this.persistentConfig) {
       // If there is no storage id there is no persistency wanted
@@ -1319,7 +1361,7 @@ export class Yasqe extends EditorFacade {
     if (this.snippetsResizeHandler) {
       this.snippetsResizeHandler();
     }
-  };
+  }
   public duplicateLine() {
     const cur = this.getDoc().getCursor();
     if (cur) {
@@ -1452,7 +1494,7 @@ export class Yasqe extends EditorFacade {
       if (stringVal === ";") {
         //it shouldnt be part of a group concat though.
         //To check this case, we need to check the previous char type in the stacktrace
-        if (stackTrace.length > 2 && stackTrace[stackTrace.length - 2] === "punc") return 0;
+        if (stackTrace.length > 2 && isPunctuationToken(stackTrace[stackTrace.length - 2])) return 0;
         return 1;
       }
 
@@ -1549,53 +1591,146 @@ export class Yasqe extends EditorFacade {
     }
   }
 
+  /**
+   * Legacy formatter. Formats the selection, or the whole query when nothing is selected. The
+   * cursor and selection stay on the same part of the query (a whole-query format no longer
+   * leaves everything selected).
+   */
   public autoformat() {
-    if (!this.getDoc().somethingSelected()) this.execCommand("selectAll");
-    const from = this.getDoc().getCursor("start");
-    const to: Position = this.getDoc().getCursor("end");
-    var absStart = this.getDoc().indexFromPos(from);
-    var absEnd = this.getDoc().indexFromPos(to);
+    const doc = this.getDoc();
+    const wholeQuery = !doc.somethingSelected();
+    const oldText = this.getValue();
+    const anchor = doc.indexFromPos(doc.getCursor("anchor"));
+    const head = doc.indexFromPos(doc.getCursor("head"));
+    const from: Position = wholeQuery ? { line: 0, ch: 0 } : doc.getCursor("start");
+    const to: Position = wholeQuery ? doc.posFromIndex(oldText.length) : doc.getCursor("end");
+    var absStart = doc.indexFromPos(from);
+    var absEnd = doc.indexFromPos(to);
     // Insert additional line breaks where necessary according to the
     // mode's syntax
 
     const res = this.autoformatSelection(absStart, absEnd);
-
     // Replace and auto-indent the range
     this.operation(() => {
-      this.getDoc().replaceRange(res, from, to);
-      var startLine = this.getDoc().posFromIndex(absStart).line;
-      var endLine = this.getDoc().posFromIndex(absStart + res.length).line;
+      if (res !== oldText.substring(absStart, absEnd)) doc.replaceRange(res, from, to);
+      var startLine = doc.posFromIndex(absStart).line;
+      var endLine = doc.posFromIndex(absStart + res.length).line;
       for (var i = startLine; i <= endLine; i++) {
         this.indentLine(i);
       }
     });
+    const newText = this.getValue();
+    if (wholeQuery) {
+      doc.setSelection(
+        doc.posFromIndex(Yasqe.mapOffsetIgnoringWhitespace(oldText, newText, anchor)),
+        doc.posFromIndex(Yasqe.mapOffsetIgnoringWhitespace(oldText, newText, head)),
+      );
+    }
+    return newText !== oldText;
   }
 
-  public formatQuery() {
+  /**
+   * Maps an offset in `oldText` to the offset of the same spot in `newText`, where the two differ
+   * (mostly) in whitespace, such as before and after formatting. The spot is identified by the
+   * number of non-whitespace characters before it.
+   */
+  public static mapOffsetIgnoringWhitespace(oldText: string, newText: string, offset: number): number {
+    offset = Math.max(0, Math.min(offset, oldText.length));
+    let count = 0;
+    for (let i = 0; i < offset; i++) if (!/\s/.test(oldText[i])) count++;
+    // Right before a non-whitespace character: stay right before it (e.g. at the start of an
+    // indented line). Otherwise stay right after the previous non-whitespace character.
+    const beforeChar = offset < oldText.length && !/\s/.test(oldText[offset]);
+    let seen = 0;
+    for (let i = 0; i < newText.length; i++) {
+      if (/\s/.test(newText[i])) continue;
+      if (beforeChar && seen === count) return i;
+      seen++;
+      if (!beforeChar && seen === count) return i + 1;
+    }
+    return count === 0 ? 0 : newText.length;
+  }
+
+  /**
+   * Replaces the query text by `newText`, changing only the part that differs, and keeps the
+   * cursor and selection on the same part of the query (in view). Returns whether anything changed.
+   */
+  private replaceTextKeepingCursor(newText: string): boolean {
+    const oldText = this.getValue();
+    if (newText === oldText) return false;
+    const doc = this.getDoc();
+    const anchor = doc.indexFromPos(doc.getCursor("anchor"));
+    const head = doc.indexFromPos(doc.getCursor("head"));
+    let prefix = 0;
+    const maxPrefix = Math.min(oldText.length, newText.length);
+    while (prefix < maxPrefix && oldText[prefix] === newText[prefix]) prefix++;
+    let suffix = 0;
+    const maxSuffix = Math.min(oldText.length, newText.length) - prefix;
+    while (suffix < maxSuffix && oldText[oldText.length - 1 - suffix] === newText[newText.length - 1 - suffix])
+      suffix++;
+    this.operation(() => {
+      doc.replaceRange(
+        newText.substring(prefix, newText.length - suffix),
+        doc.posFromIndex(prefix),
+        doc.posFromIndex(oldText.length - suffix),
+      );
+      doc.setSelection(
+        doc.posFromIndex(Yasqe.mapOffsetIgnoringWhitespace(oldText, newText, anchor)),
+        doc.posFromIndex(Yasqe.mapOffsetIgnoringWhitespace(oldText, newText, head)),
+      );
+    });
+    return true;
+  }
+
+  /**
+   * Formats the query with sparql-formatter. When the formatter can't parse the query, it falls
+   * back to the legacy formatter, unless `fallback` is false: then the query is left as it is.
+   * Returns whether the query text changed.
+   */
+  public formatQuery(fallback = true): boolean {
+    let formatted: string;
     try {
-      const currentQuery = this.getValue();
-      const formatted = spfmt.format(currentQuery);
-      this.setValue(formatted);
-      // Collapse prefixes after formatting
-      this.collapsePrefixes(true);
+      formatted = spfmt.format(this.getValue());
     } catch (error) {
+      if (!fallback) return false;
       console.warn(
         "Failed to format SPARQL query using sparql-formatter. This may be due to syntax errors in the query. Falling back to legacy formatter.",
         error,
       );
       // If formatting fails, fall back to the built-in autoformat
-      this.autoformat();
+      const changed = this.autoformat();
       // That rewrites the whole query, which drops the fold of the prefixes
-      this.collapsePrefixes(true);
+      if (changed) this.collapsePrefixes(true);
+      return changed;
+    }
+    const changed = this.replaceTextKeepingCursor(formatted);
+    // Collapse prefixes after formatting
+    if (changed) this.collapsePrefixes(true);
+    return changed;
+  }
+
+  public format(): boolean {
+    const formatterType = this.persistentConfig?.formatterType || "sparql-formatter";
+    if (formatterType === "legacy") {
+      return this.autoformat();
+    } else {
+      return this.formatQuery();
     }
   }
 
-  public format() {
+  /**
+   * "Format the query" before a run. Only formats a query that was changed since it was loaded
+   * (so running an opened saved query doesn't mark it as changed), and leaves a query the
+   * formatter can't parse as it is.
+   */
+  private formatBeforeRun() {
+    if (this.getValue() === this.loadedValue) return;
     const formatterType = this.persistentConfig?.formatterType || "sparql-formatter";
     if (formatterType === "legacy") {
-      this.autoformat();
+      // The legacy formatter works on the token stream; don't let it touch a query with a syntax error
+      if (this.queryValid) this.autoformat();
     } else {
-      this.formatQuery();
+      this.formatQuery(false);
     }
   }
   //values in the form of {?var: 'value'}, or [{?var: 'value'}]
@@ -1641,7 +1776,7 @@ export class Yasqe extends EditorFacade {
       function (stringVal: string, className: string, _row: number, _col: number, _state: TokenizerState) {
         if (className === "keyword" && stringVal.toLowerCase() === "select") gotSelect = true;
         newQuery += stringVal;
-        if (gotSelect && !injected && className === "punc" && stringVal === "{") {
+        if (gotSelect && !injected && isPunctuationToken(className) && stringVal === "{") {
           injected = true;
           //start injecting
           newQuery += "\n" + injectString;
@@ -1670,6 +1805,8 @@ export class Yasqe extends EditorFacade {
     this.queryValid = true;
     this.syntaxError = undefined;
 
+    // The error icons are recreated below: hide a tooltip whose icon is about to disappear
+    hideTooltip(this);
     this.clearGutter("gutterErrorBar");
     this.clearSyntaxErrorHighlight();
 
@@ -1741,6 +1878,7 @@ export class Yasqe extends EditorFacade {
             (state.possibleCurrent && state.possibleCurrent.length > 0
               ? "This line is invalid. Expected: " + state.possibleCurrent.join(", ")
               : "Syntax error"),
+          kind: "error",
         };
 
         // Also change run button to show error state
@@ -1753,12 +1891,55 @@ export class Yasqe extends EditorFacade {
         break;
       }
     }
+    if (this.queryValid && this.config.syntaxErrorCheck) this.checkQueryComplete();
     if (this.queryValid) {
       if (this.queryBtn) {
         removeClass(this.queryBtn, "query_error");
         this.queryBtn.title = "Run query (Ctrl+Enter)";
       }
     }
+  }
+
+  /**
+   * Flags a query that has no syntax error but ends too early (e.g. a missing `}`), or is empty:
+   * the query is marked invalid and a warning is shown in the gutter of its last line
+   */
+  private checkQueryComplete() {
+    const doc = this.getDoc();
+    const lastLine = doc.lastLine();
+    const state = (this.getTokenAt({ line: lastLine, ch: doc.getLine(lastLine).length }, true) as Token).state;
+    let message: string;
+    if (!state.queryType) {
+      message = "The query is empty";
+    } else if (!state.complete) {
+      const openBraces = state.bracketStack.filter((b) => b.type === "{").length;
+      if (openBraces > 0) {
+        message =
+          "The query is not complete: " +
+          (openBraces === 1 ? "a closing } is missing" : `${openBraces} closing } are missing`);
+      } else {
+        const expected = state.possibleNext.filter((p) => p !== "$");
+        message =
+          "The query is not complete" +
+          (expected.length > 0 && expected.length <= 8 ? ". Expected: " + expected.join(", ") : "");
+      }
+    } else {
+      return;
+    }
+    // The last line with something on it
+    let line = lastLine;
+    while (line > 0 && doc.getLine(line).trim() === "") line--;
+    const warningEl = document.createElement("i");
+    warningEl.className = "fas fa-exclamation-triangle incompleteQueryWarning";
+    warningEl.setAttribute("aria-label", message);
+    tooltip(this, warningEl, escape(message));
+    this.setGutterMarker(line, "gutterErrorBar", warningEl);
+    this.syntaxError = { line: line + 1, message, kind: state.queryType ? "incomplete" : "empty" };
+    if (this.queryBtn) {
+      addClass(this.queryBtn, "query_error");
+      this.queryBtn.title = message;
+    }
+    this.queryValid = false;
   }
 
   public setCheckConstructVariables(isEnabled: boolean) {
@@ -1779,64 +1960,48 @@ export class Yasqe extends EditorFacade {
 
   public checkConstructVariables() {
     // Clear any existing warnings first
+    hideTooltip(this);
     this.clearGutter("gutterConstructWarning");
 
-    // Only check if enabled, query is valid, and it's a CONSTRUCT query
-    if (!this.config.checkConstructVariables || !this.queryValid || this.getQueryType() !== "CONSTRUCT") {
+    // Only check if enabled, the query is valid, and it has a template (CONSTRUCT, or INSERT in an update)
+    const queryType = this.getQueryType();
+    if (
+      !this.config.checkConstructVariables ||
+      !this.queryValid ||
+      (queryType !== "CONSTRUCT" && queryType !== "INSERT" && queryType !== "DELETE")
+    ) {
       return;
     }
 
     // Get the final state after parsing the entire query
     const lastLine = this.getDoc().lastLine();
     const token: Token = this.getTokenAt({ line: lastLine, ch: this.getDoc().getLine(lastLine).length }, true);
-
     const state = token.state as TokenizerState;
 
-    // Check for undefined variables in CONSTRUCT template
-    const undefinedVars: string[] = [];
-    for (const varName in state.constructVariables) {
-      if (!state.whereVariables[varName]) {
-        undefinedVars.push(varName);
-      }
-    }
+    // ?x and $x are the same variable
+    const bound = new Set(Object.keys(state.whereVariables).map((v) => v.slice(1)));
+    const unbound = new Set(Object.keys(state.constructVariables).filter((v) => !bound.has(v.slice(1))));
+    if (unbound.size === 0) return;
 
-    if (undefinedVars.length === 0) {
-      return;
-    }
-
-    // Find lines where undefined variables are used in CONSTRUCT template
-    // Note: This iterates through all lines but filters by inConstructTemplate flag
-    // For large queries, this could be optimized by tracking line ranges during tokenization
-    for (let l = 0; l < this.getDoc().lineCount(); ++l) {
-      const lineToken: Token = this.getTokenAt({ line: l, ch: this.getDoc().getLine(l).length }, true);
-      const lineState = lineToken.state as TokenizerState;
-
-      // Only mark variables in the CONSTRUCT template
-      if (lineState.queryType === "CONSTRUCT" && lineState.inConstructTemplate) {
-        const line = this.getDoc().getLine(l);
-        // Check if this line contains any undefined variable (use word boundary to avoid partial matches)
-        for (const undefinedVar of undefinedVars) {
-          // Escape special regex characters in variable name
-          // Use negative lookbehind/lookahead to ensure we match the full variable name
-          // Variables can be followed by whitespace, punctuation, or end of line
-          const escapedVar = undefinedVar.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const varRegex = new RegExp(`${escapedVar}(?![a-zA-Z0-9_])`);
-          if (varRegex.test(line)) {
-            const warningEl = document.createElement("i");
-            warningEl.className = "fas fa-exclamation-triangle constructVariableWarning";
-            tooltip(
-              this,
-              warningEl,
-              "Variable <strong>" +
-                escape(undefinedVar) +
-                "</strong> is used in CONSTRUCT but not defined in WHERE clause",
-            );
-            this.setGutterMarker(l, "gutterConstructWarning", warningEl);
-            break; // Only one marker per line
-          }
-        }
-      }
-    }
+    const template = queryType === "CONSTRUCT" ? "CONSTRUCT template" : "INSERT template";
+    // Mark the variable tokens of the template itself (a template can share a line with the WHERE clause)
+    const marked = new Set<number>();
+    runTokenizer(this.getValue(), (text, style, line, _col, tokenState) => {
+      if (style !== "atom" || !tokenState.inConstructTemplate || marked.has(line) || !unbound.has(text)) return;
+      marked.add(line); // Only one marker per line
+      const warningEl = document.createElement("i");
+      warningEl.className = "fas fa-exclamation-triangle constructVariableWarning";
+      tooltip(
+        this,
+        warningEl,
+        "Variable <strong>" +
+          escape(text) +
+          "</strong> is used in the " +
+          template +
+          " but is not bound in the WHERE clause (a variable that only occurs in a FILTER, MINUS, BIND expression or a subquery that doesn't select it is not bound)",
+      );
+      this.setGutterMarker(line, "gutterConstructWarning", warningEl);
+    });
   }
 
   /**
@@ -2044,15 +2209,19 @@ export class Yasqe extends EditorFacade {
       return undefined;
     }
     const text = this.getDoc().getLine(pos.line).slice(start, end);
+    // Relative IRIs are resolved against the BASE declared before this position
+    const base = (this.getTokenAt({ line: pos.line, ch: start }) as Token).state.base;
     if (text.startsWith("<") && text.endsWith(">")) {
-      return { iri: text.slice(1, -1), text, expanded: true, line: pos.line, start, end };
+      return { iri: resolveIri(text.slice(1, -1), base), text, expanded: true, line: pos.line, start, end };
     }
     const match = /^([^:\s]*):(.*)$/.exec(text);
     // "_:" is a blank node label, not a prefixed name
     if (!match || match[1] === "_") return undefined;
     const namespace = this.getPrefixesFromQuery()[match[1]];
+    // A local name can escape characters with a backslash (ex:with\(paren\)): the IRI has the plain characters
+    const localName = match[2].replace(/\\([_~.\-!$&'()*+,;=/?#@%])/g, "$1");
     return {
-      iri: namespace !== undefined ? namespace + match[2] : text,
+      iri: namespace !== undefined ? resolveIri(namespace + localName, base) : text,
       text,
       expanded: namespace !== undefined,
       line: pos.line,
@@ -2080,7 +2249,7 @@ export class Yasqe extends EditorFacade {
     if (this.config.queryingDisabled) return Promise.reject("Querying is disabled.");
     // Auto-format query before execution if enabled in persistent config
     if (this.persistentConfig?.autoformatOnQuery) {
-      this.format();
+      this.formatBeforeRun();
     }
     // Abort previous request
     this.abortQuery();
@@ -2163,10 +2332,16 @@ export class Yasqe extends EditorFacade {
   public destroy() {
     // Abort running query
     this.abortQuery();
+    hideTooltip(this);
     this.closeMapPopupHandler?.();
     this.unregisterEventListeners();
-    this.horizontalResizeWrapper?.removeEventListener("mousedown", this.initDrag, false);
+    this.horizontalResizeWrapper?.removeEventListener("pointerdown", this.initDrag, false);
+    this.horizontalResizeWrapper?.removeEventListener("keydown", this.handleResizerKeydown);
+    document.documentElement.removeEventListener("pointermove", this.doDrag, false);
+    document.documentElement.removeEventListener("pointerup", this.stopDrag, false);
+    document.documentElement.removeEventListener("pointercancel", this.stopDrag, false);
     this.horizontalResizeWrapper?.removeEventListener("dblclick", this.expandEditor);
+    document.removeEventListener("click", this.handleHamburgerOutsideClick);
     if (this.snippetsClickHandler) {
       document.removeEventListener("click", this.snippetsClickHandler);
       this.snippetsClickHandler = undefined;

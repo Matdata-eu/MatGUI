@@ -149,10 +149,30 @@ export default class SparqlWorkspaceBackend implements WorkspaceBackend {
     }
   }
 
+  /**
+   * `WITH <graph>` clause for DELETE/INSERT ... WHERE updates, so both the pattern and the
+   * changes use the workspace graph. Empty when no graph is configured.
+   *
+   * Updates can't rely on protocol parameters for this: `default-graph-uri` is for queries
+   * only, and `using-graph-uri` only sets the graph the WHERE clause reads, not the graph
+   * that is written to (and `INSERT DATA` ignores both).
+   */
+  private withClause(): string {
+    const graph = this.config.defaultGraph?.trim();
+    return graph ? `WITH ${iri(graph)}\n` : "";
+  }
+
+  /** `INSERT DATA` of the given triples, inside the workspace graph when one is configured. */
+  private insertData(triples: string): string {
+    const graph = this.config.defaultGraph?.trim();
+    if (!graph) return `INSERT DATA {\n${triples}\n}`;
+    return `INSERT DATA {\nGRAPH ${iri(graph)} {\n${triples}\n}\n}`;
+  }
+
   private async sparqlUpdate(update: string): Promise<void> {
     const body = new URLSearchParams();
     body.set("update", update);
-    if (this.config.defaultGraph) body.set("default-graph-uri", this.config.defaultGraph);
+    // No dataset parameters: the graph is named in the update itself (see withClause/insertData).
 
     const authHeaders = await this.resolveAuthHeaders();
 
@@ -414,7 +434,7 @@ LIMIT 1`;
     const update = `
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-DELETE { ${iri(mqIri)} rdfs:label ?oldLabel . }
+${this.withClause()}DELETE { ${iri(mqIri)} rdfs:label ?oldLabel . }
 INSERT { ${iri(mqIri)} rdfs:label ${sparqlStringLiteral(label)} . }
 WHERE  { OPTIONAL { ${iri(mqIri)} rdfs:label ?oldLabel . } }
 `;
@@ -472,10 +492,9 @@ LIMIT 1`;
       await this.sparqlUpdate(`
 PREFIX yasgui: <https://matdata.eu/ns/yasgui#>
 
-INSERT DATA {
+${this.insertData(`
   ${iri(workspaceIri)} a yasgui:Workspace .
-  ${folderTriples.join("\n  ")}
-}
+  ${folderTriples.join("\n  ")}`)}
 `);
     }
 
@@ -483,7 +502,7 @@ INSERT DATA {
     await this.sparqlUpdate(`
 PREFIX dcterms: <http://purl.org/dc/terms/>
 
-DELETE { ${iri(mqIriValue)} dcterms:isPartOf ${iri(currentContainerIriValue)} . }
+${this.withClause()}DELETE { ${iri(mqIriValue)} dcterms:isPartOf ${iri(currentContainerIriValue)} . }
 INSERT { ${iri(mqIriValue)} dcterms:isPartOf ${iri(newContainerIriValue)} . }
 WHERE  { ${iri(mqIriValue)} dcterms:isPartOf ${iri(currentContainerIriValue)} . }
 `);
@@ -496,7 +515,7 @@ WHERE  { ${iri(mqIriValue)} dcterms:isPartOf ${iri(currentContainerIriValue)} . 
     const update = `
 PREFIX dcterms: <http://purl.org/dc/terms/>
 
-DELETE {
+${this.withClause()}DELETE {
   ${iri(mqIri)} ?p ?o .
   ?s ?pp ${iri(mqIri)} .
   ?v ?vp ?vo .
@@ -524,7 +543,7 @@ WHERE {
     const update = `
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-DELETE { ${iri(folderIriValue)} rdfs:label ?oldLabel . }
+${this.withClause()}DELETE { ${iri(folderIriValue)} rdfs:label ?oldLabel . }
 INSERT { ${iri(folderIriValue)} rdfs:label ${sparqlStringLiteral(label)} . }
 WHERE  { OPTIONAL { ${iri(folderIriValue)} rdfs:label ?oldLabel . } }
 `;
@@ -540,7 +559,7 @@ PREFIX yasgui:  <https://matdata.eu/ns/yasgui#>
 PREFIX dcterms: <http://purl.org/dc/terms/>
 PREFIX skos:    <http://www.w3.org/2004/02/skos/core#>
 
-DELETE {
+${this.withClause()}DELETE {
   ?folder ?fp ?fo .
   ?sf ?sfp ?folder .
 
@@ -700,12 +719,12 @@ LIMIT 1`;
 PREFIX yasgui:  <https://matdata.eu/ns/yasgui#>
 PREFIX dcterms: <http://purl.org/dc/terms/>
 PREFIX prov:    <http://www.w3.org/ns/prov#>
-  PREFIX sd:      <http://www.w3.org/ns/sparql-service-description#>
+PREFIX sd:      <http://www.w3.org/ns/sparql-service-description#>
 PREFIX skos:    <http://www.w3.org/2004/02/skos/core#>
 PREFIX spin:    <http://spinrdf.org/spin#>
 PREFIX rdfs:    <http://www.w3.org/2000/01/rdf-schema#>
 
-INSERT DATA {
+${this.insertData(`
   ${iri(workspaceIri)} a yasgui:Workspace .
 
   ${folderTriples.join("\n  ")}
@@ -719,8 +738,7 @@ INSERT DATA {
     dcterms:created ${sparqlStringLiteral(createdAt)}^^<http://www.w3.org/2001/XMLSchema#dateTime> ;
     spin:text ${sparqlStringLiteral(queryText)}${description ? `;\n    dcterms:description ${sparqlStringLiteral(description)}` : ""}${associatedEndpoint ? `;\n    prov:used _:svc` : ""} .
 
-  ${associatedEndpoint ? `_:svc a sd:Service ;\n    sd:endpoint ${iri(associatedEndpoint)} .` : ""}
-}`;
+  ${associatedEndpoint ? `_:svc a sd:Service ;\n    sd:endpoint ${iri(associatedEndpoint)} .` : ""}`)}`;
 
     await this.sparqlUpdate(update);
   }
