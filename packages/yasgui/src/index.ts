@@ -48,9 +48,10 @@ import "../../yasr/src/scss/global.scss";
 import "@matdata/yasgui-geo-plugin/dist/yasgui-compat.css";
 
 // Register plugins to Yasr
-Yasr.registerPlugin("Table", TablePlugin);
+// The plugins bring their own declarations of the plugin class, which differ from Yasr's Plugin type
+Yasr.registerPlugin("Table", TablePlugin as any);
 Yasr.registerPlugin("Geo", GeoPlugin as any);
-Yasr.registerPlugin("Graph", GraphPlugin);
+Yasr.registerPlugin("Graph", GraphPlugin as any);
 Yasr.registerPlugin("Chart", ChartPlugin as any);
 Yasr.registerPlugin("Explain", ExplainPlugin as any);
 if (window) {
