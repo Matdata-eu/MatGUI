@@ -73,6 +73,11 @@
       outline: none;
       background: var(--yasgui-surface-sunken, #edf0f4);
     }
+
+    &:focus-visible {
+      outline: 2px solid var(--yasgui-focus, #044a8c);
+      outline-offset: -2px;
+    }
   }
 
   &__badge {

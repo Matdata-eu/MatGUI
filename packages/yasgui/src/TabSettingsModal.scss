@@ -278,11 +278,10 @@
   width: 34px;
   height: 20px;
 
+  // The (invisible) checkbox reaches 4px above and below the track: a 34x28 touch target
   input {
     position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
+    inset: -4px 0;
     margin: 0;
     opacity: 0;
     cursor: pointer;
@@ -1076,8 +1075,8 @@
 }
 
 .versionBadge {
-  background: var(--yasgui-accent-color, #337ab7);
-  color: white;
+  background: var(--yasgui-brand-fill, var(--yasgui-accent-color, #337ab7));
+  color: var(--yasgui-on-brand, white);
   padding: 4px 12px;
   border-radius: 12px;
   font-size: 14px;
@@ -1143,13 +1142,10 @@
     margin: 5px 0;
   }
 
+  // Underlined: a link in a sentence must not differ by colour only
   a {
     color: var(--yasgui-accent-color, #337ab7);
-    text-decoration: none;
-
-    &:hover {
-      text-decoration: underline;
-    }
+    text-decoration: underline;
   }
 }
 
@@ -1200,6 +1196,12 @@
     width: 18px;
     height: 18px;
     cursor: pointer;
+
+    // At least 24x24 for a finger (WCAG 2.5.8)
+    @media (pointer: coarse), (max-width: 768px) {
+      width: 24px;
+      height: 24px;
+    }
   }
 }
 

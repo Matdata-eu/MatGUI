@@ -1,4 +1,5 @@
 import { showAlert, showConfirm, showToast } from "./dialogs";
+import { restoreFocus, trapTabKey } from "./focusUtils";
 import { addClass, removeClass } from "@matdata/yasgui-utils";
 import "./TabSettingsModal.scss";
 import Tab from "./Tab";
@@ -78,9 +79,13 @@ export default class TabSettingsModal {
   private hamburgerDropdown!: HTMLElement;
   private isHamburgerOpen = false;
   private mouseDownOnOverlay = false;
+  /** The element that had the focus before the dialog opened; it gets it back on close */
+  private returnFocusEl: Element | null = null;
   private handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape") return;
     if (!this.modalOverlay.classList.contains("open")) return;
+    // Tab and Shift+Tab stay inside the dialog (it is aria-modal)
+    if (trapTabKey(this.modalContent, e)) return;
+    if (e.key !== "Escape" || e.defaultPrevented) return;
     e.preventDefault();
     this.close();
   };
@@ -1660,6 +1665,7 @@ export default class TabSettingsModal {
       removeClass(this.savedStatus, "visible");
       this.savedStatus.textContent = "";
     }
+    if (!this.modalOverlay.classList.contains("open")) this.returnFocusEl = document.activeElement;
     addClass(this.modalOverlay, "open");
     document.addEventListener("keydown", this.handleKeyDown);
     this.modalContent.focus();
@@ -1673,6 +1679,9 @@ export default class TabSettingsModal {
     removeClass(this.modalOverlay, "open");
     document.removeEventListener("keydown", this.handleKeyDown);
     this.tab.refreshEndpointButtons();
+    // Back to the control that opened the dialog, or else the Settings button of the top bar
+    restoreFocus(this.returnFocusEl, this.tab.yasgui.rootEl.querySelector<HTMLElement>(".yasgui-settingsButton"));
+    this.returnFocusEl = null;
   }
 
   /** Insert the saved prefixes (Settings > Prefixes) at the top of the query */
@@ -1891,6 +1900,11 @@ export default class TabSettingsModal {
   }
 
   private drawKeyboardShortcuts(container: HTMLElement) {
+    // Nothing on this page takes the focus, so the page itself does: the keyboard can then scroll the list
+    container.tabIndex = 0;
+    if (!container.getAttribute("aria-label") && !container.getAttribute("aria-labelledby")) {
+      container.setAttribute("aria-label", "Keyboard shortcuts");
+    }
     const shortcutsData = [
       {
         category: "Query Editor (YASQE)",

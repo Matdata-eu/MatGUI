@@ -37,7 +37,7 @@ export default class InsertMenu {
     this.button = document.createElement("button");
     this.button.type = "button";
     addClass(this.button, "yasgui-queryBarButton", "yasgui-insertButton");
-    this.button.setAttribute("aria-haspopup", "menu");
+    this.button.setAttribute("aria-haspopup", "dialog");
     this.button.setAttribute("aria-expanded", "false");
     this.button.setAttribute("aria-label", "Insert");
     this.button.title = "Insert a snippet or a geometry";
@@ -50,7 +50,8 @@ export default class InsertMenu {
 
     this.menuEl = document.createElement("div");
     addClass(this.menuEl, "yasgui-insertMenu");
-    this.menuEl.setAttribute("role", "menu");
+    // A popup with a search field and menus of snippets: a menu itself can only hold menu items
+    this.menuEl.setAttribute("role", "dialog");
     this.menuEl.setAttribute("aria-label", "Insert");
     this.menuEl.hidden = true;
 
@@ -67,11 +68,15 @@ export default class InsertMenu {
 
     this.listEl = document.createElement("div");
     addClass(this.listEl, "yasgui-insertMenu__list");
+    this.listEl.setAttribute("role", "menu");
+    this.listEl.setAttribute("aria-label", "Snippets");
     this.menuEl.appendChild(this.listEl);
 
     if (onMap) {
       const footer = document.createElement("div");
       addClass(footer, "yasgui-insertMenu__footer");
+      footer.setAttribute("role", "menu");
+      footer.setAttribute("aria-label", "Map");
       const mapItem = document.createElement("button");
       mapItem.type = "button";
       mapItem.setAttribute("role", "menuitem");
@@ -87,6 +92,11 @@ export default class InsertMenu {
     }
 
     this.menuEl.addEventListener("keydown", this.handleKeyDown);
+    // Tabbing out of the popup closes it, so it doesn't stay open behind the focus
+    this.rootEl.addEventListener("focusout", (event) => {
+      const next = event.relatedTarget as Node | null;
+      if (next && !this.rootEl.contains(next)) this.close();
+    });
     this.rootEl.appendChild(this.menuEl);
     container.appendChild(this.rootEl);
     document.addEventListener("click", this.handleDocumentClick);

@@ -133,11 +133,19 @@ export default class HelpMenu {
       this.close(true);
       return;
     }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    // Tab leaves the menu, and closes it (menu pattern)
+    if (event.key === "Tab") {
+      this.close();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const buttons = Array.from(this.menuEl.querySelectorAll<HTMLButtonElement>("button"));
     const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const next = (current + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+    let next: number;
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = buttons.length - 1;
+    else next = (current + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
     buttons[next]?.focus();
   };
 
@@ -158,6 +166,7 @@ export default class HelpMenu {
       const entry = document.createElement("button");
       entry.type = "button";
       entry.setAttribute("role", "menuitem");
+      entry.tabIndex = -1;
       addClass(entry, "yasgui-helpMenu__item");
       entry.innerHTML = `${item.icon ? icon(item.icon, 15) : ""}<span></span>`;
       entry.querySelector("span")!.textContent = item.label;

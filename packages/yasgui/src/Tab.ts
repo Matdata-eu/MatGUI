@@ -953,6 +953,7 @@ export class Tab extends EventEmitter {
     if (button.dataset.state === state && button.disabled === !!disabledReason) return;
     button.dataset.state = state;
     button.classList.toggle("running", running);
+    button.setAttribute("aria-busy", String(running));
     button.classList.toggle("invalid", invalid && !running);
     button.disabled = !!disabledReason;
     if (running) {

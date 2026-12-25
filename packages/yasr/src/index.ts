@@ -307,6 +307,7 @@ export class Yasr extends EventEmitter {
             this.emptyPluginToolbar();
             this.updatePluginToolbarLabel(pluginToDraw);
             await this.plugins[pluginToDraw].draw(this.config.plugins[pluginToDraw].dynamicConfig);
+            this.updateResultsScrollFocus();
             this.emit("drawn", this, this.plugins[pluginToDraw]);
             this.updateExportHeaders();
             this.updatePluginSelectors(compatiblePlugins);
@@ -615,10 +616,32 @@ export class Yasr extends EventEmitter {
     });
     this.headerEl.appendChild(this.downloadMenu.el);
   }
+  /**
+   * A results pane that scrolls but holds nothing the keyboard can reach (a chart taller than the pane) takes the
+   * focus itself, so it can be scrolled with the arrow keys
+   */
+  private updateResultsScrollFocus() {
+    const el = this.resultsEl;
+    const scrolls = el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+    const tabbable = el.querySelector(
+      'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])',
+    );
+    if (scrolls && !tabbable) {
+      el.tabIndex = 0;
+      el.setAttribute("role", "region");
+      el.setAttribute("aria-label", "Results");
+    } else if (el.getAttribute("role") === "region") {
+      el.removeAttribute("tabindex");
+      el.removeAttribute("role");
+      el.removeAttribute("aria-label");
+    }
+  }
   private dataElement!: HTMLDivElement;
   private drawResponseInfo() {
     this.dataElement = document.createElement("div");
     addClass(this.dataElement, "yasr_response_chip");
+    // "6 results in 0.02 seconds" is announced after a run, while the focus stays in the editor
+    this.dataElement.setAttribute("role", "status");
     this.headerEl.appendChild(this.dataElement);
     this.updateResponseInfo();
   }

@@ -1,4 +1,5 @@
 import { showToast } from "./dialogs";
+import { trapTabKey } from "./focusUtils";
 import { addClass } from "@matdata/yasgui-utils";
 import type { Yasgui } from "./";
 import { icon, IconName, modKeyLabel } from "./icons";
@@ -41,6 +42,7 @@ const QUERY_CACHE_MS = 60_000;
 export default class CommandPalette {
   private yasgui: Yasgui;
   private overlayEl?: HTMLDivElement;
+  private dialogEl?: HTMLDivElement;
   private inputEl?: HTMLInputElement;
   private listEl?: HTMLDivElement;
   private items: PaletteItem[] = [];
@@ -90,6 +92,8 @@ export default class CommandPalette {
   }
 
   private handleGlobalKeydown = (event: KeyboardEvent) => {
+    // Tab and Shift+Tab stay inside the palette (it is aria-modal)
+    if (this.isOpen() && this.dialogEl && trapTabKey(this.dialogEl, event)) return;
     // Escape closes the palette wherever the focus went (the input handles it when it has the focus)
     if (event.key === "Escape" && this.isOpen() && event.target !== this.inputEl) {
       event.preventDefault();
@@ -116,6 +120,7 @@ export default class CommandPalette {
     });
 
     const dialog = document.createElement("div");
+    this.dialogEl = dialog;
     addClass(dialog, "yasgui-palette__dialog");
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-modal", "true");

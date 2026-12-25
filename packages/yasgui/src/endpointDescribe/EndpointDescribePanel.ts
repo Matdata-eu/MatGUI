@@ -429,7 +429,8 @@ export default class EndpointDescribePanel {
         section.open = true;
         this.runCategory(String(category.id));
       });
-      summary.append(summaryLabel, runAll);
+      // "Run all" sits beside the summary, not in it: a button inside a summary is a control inside a control
+      summary.append(summaryLabel);
       section.appendChild(summary);
       for (const query of queries) {
         const queryEl = el("div", "yasgui-describe__query");
@@ -437,7 +438,9 @@ export default class EndpointDescribePanel {
         this.queryEls.set(query.id, queryEl);
         section.appendChild(queryEl);
       }
-      body.appendChild(section);
+      const wrap = el("div", "yasgui-describe__categoryWrap");
+      wrap.append(section, runAll);
+      body.appendChild(wrap);
     }
     this.drawerEl.appendChild(body);
   }
