@@ -2138,6 +2138,8 @@ export class Tab extends EventEmitter {
         return invert(invert({ ...prefixesFromYasrConf, ...prefixesFromYasqe }));
       },
       defaultPlugin: this.persistentJson.yasr.settings.selectedPlugin,
+      // Lets yasr say "Update done" for an update answered without content
+      getQueryMode: () => this.yasqe?.getQueryMode(),
       getPlainQueryLinkToEndpoint: () => {
         if (this.yasqe) {
           return shareLink.appendArgsToUrl(

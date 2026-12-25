@@ -86,6 +86,39 @@ export interface AssistantHooks {
   /** Hand a plugin's question to the assistant */
   ask?: (request: AssistantRequest) => void;
 }
+/** A message shown instead of a view, for an answer that no view is meant for */
+interface AnswerNotice {
+  kind: "noRows" | "updateDone" | "emptyAnswer" | "webPage";
+  text: string;
+  detail?: string;
+}
+
+const MAX_NOTICE_DETAIL = 2000;
+
+/** Whether an answer is an HTML page (e.g. the home page of a site, given as endpoint) */
+function isWebPage(contentType: string | undefined, body: string): boolean {
+  if (contentType && /text\/html|application\/xhtml\+xml/i.test(contentType)) return true;
+  return /^(<\?xml[^>]*>\s*)?<!doctype html|^<html[\s>]/i.test(body);
+}
+
+/** The readable text of a non-empty answer to an update (some endpoints answer with a short HTML or text message) */
+function textOfAnswer(body: string): string | undefined {
+  if (!body) return;
+  let text = body;
+  if (/^\s*</.test(body)) {
+    try {
+      const doc = new DOMParser().parseFromString(body, "text/html");
+      text = doc.body?.textContent || "";
+    } catch {}
+  }
+  text = text
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n\s*\n+/g, "\n")
+    .trim();
+  if (!text) return;
+  return text.length > MAX_NOTICE_DETAIL ? text.slice(0, MAX_NOTICE_DETAIL) + "\u2026" : text;
+}
+
 export class Yasr extends EventEmitter {
   public results?: Parser;
   public rootEl: HTMLDivElement;
@@ -262,16 +295,24 @@ export class Yasr extends EventEmitter {
    */
   private updatePluginSelectors(enabledPlugins?: string[]) {
     if (!this.pluginSelectorsEl) return;
+    // Without rows, every view says so ("No results returned by the query"): none is unavailable
+    if (enabledPlugins && this.hasNoRows()) enabledPlugins = Object.keys(this.plugins);
     for (const pluginName in this.config.plugins) {
       const plugin = this.plugins[pluginName];
       if (plugin && !plugin.hideFromSelection) {
         if (enabledPlugins) {
+          const button = this.pluginSelectorsEl.querySelector<HTMLElement>(".select_" + pluginName);
+          const name = plugin.label || pluginName;
           if (enabledPlugins.indexOf(pluginName) >= 0) {
             //make sure enabled
-            removeClass(this.pluginSelectorsEl.querySelector(".select_" + pluginName), "disabled");
+            removeClass(button, "disabled");
+            button?.removeAttribute("aria-disabled");
+            if (button) button.title = name;
           } else {
-            //make sure disabled
-            addClass(this.pluginSelectorsEl.querySelector(".select_" + pluginName), "disabled");
+            //make sure disabled: announced as unavailable, and a click doesn't switch to it
+            addClass(button, "disabled");
+            button?.setAttribute("aria-disabled", "true");
+            if (button) button.title = `${name} can't show this result`;
           }
         }
         const selector = this.pluginSelectorsEl.querySelector(".select_" + pluginName);
@@ -295,10 +336,19 @@ export class Yasr extends EventEmitter {
     const supportedPlugins: { name: string; priority: number }[] = [];
     for (const pluginName in this.plugins) {
       if (this.plugins[pluginName].canHandleResults()) {
-        supportedPlugins.push({ name: pluginName, priority: this.plugins[pluginName].priority });
+        supportedPlugins.push({ name: pluginName, priority: this.getPluginPriority(pluginName) });
       }
     }
     return supportedPlugins.sort((p1, p2) => p2.priority - p1.priority).map((p) => p.name);
+  }
+  /**
+   * A plugin's priority. Some plugins (Table, Graph) declare it as a static getter on their class
+   * instead of on the instance: without this, they had no priority and the Response view won the fallback.
+   */
+  private getPluginPriority(pluginName: string): number {
+    const plugin = this.plugins[pluginName] as Plugin<any> & { constructor?: { priority?: unknown } };
+    const priority = typeof plugin.priority === "number" ? plugin.priority : plugin.constructor?.priority;
+    return typeof priority === "number" && Number.isFinite(priority) ? priority : 0;
   }
   public draw() {
     this.updateHelpButton();
@@ -313,12 +363,21 @@ export class Yasr extends EventEmitter {
       this.plugins[this.drawnPlugin].destroy?.();
     }
     let pluginToDraw: string | undefined;
+    const notice = this.getAnswerNotice();
+    if (notice?.kind === "updateDone") {
+      // Whatever view is selected: an update has no result to show, only the endpoint's message
+      this.drawNotice(notice);
+      return;
+    }
     if (this.getSelectedPlugin() && this.getSelectedPlugin()?.canHandleResults()) {
       pluginToDraw = this.getSelectedPluginName();
       // When present remove fallback box
       this.emptyFallbackElement();
     } else if (this.hasNoRows()) {
-      this.drawNoRows(compatiblePlugins);
+      this.drawNoRows();
+      return;
+    } else if (notice) {
+      this.drawNotice(notice);
       return;
     } else if (compatiblePlugins[0]) {
       if (this.drawnPlugin) {
@@ -369,18 +428,66 @@ export class Yasr extends EventEmitter {
    * Say that the answer has no rows, for a selected plugin that needs rows to draw (a map, a chart).
    * That is not a failure of the plugin, so it stays selected and draws the next answer with rows.
    */
-  private drawNoRows(compatiblePlugins: string[]) {
+  private drawNoRows() {
+    this.drawNotice({ kind: "noRows", text: "No results returned by the query" });
+  }
+  /**
+   * What to say instead of drawing a view, for a successful answer that no view is meant for:
+   * an update that is done, or a web page where SPARQL results were expected.
+   */
+  private getAnswerNotice(): AnswerNotice | undefined {
+    const results = this.results;
+    if (!results || results.getError()) return;
+    const status = results.getStatus();
+    if (status !== undefined && (status < 200 || status >= 300)) return;
+    const body = (results.getOriginalResponseAsString() || "").trim();
+    const mode = this.config.getQueryMode?.();
+    const time = results.getResponseTime();
+    const seconds = time ? ` in ${time / 1000} s` : "";
+    if (mode === "update") {
+      // An answer that a view can draw (e.g. Virtuoso's JSON with a row per statement) is shown as usual
+      if (body && results.getType() && (results.getBindings() || results.getStatements())) return;
+      return { kind: "updateDone", text: `Update done${seconds}`, detail: textOfAnswer(body) };
+    }
+    if (!body) {
+      return mode === "query"
+        ? { kind: "emptyAnswer", text: `The endpoint answered${seconds}, without content.` }
+        : { kind: "updateDone", text: `Done${seconds}: the endpoint answered without content.` };
+    }
+    if (isWebPage(results.getContentType(), body)) {
+      return {
+        kind: "webPage",
+        text: "This address returned a web page, not SPARQL results. Check the endpoint URL.",
+        detail: "Open the Response view to see the page source.",
+      };
+    }
+  }
+  /**
+   * Show a message in place of a view: an answer without rows, a done update, a web page.
+   * That is not a failure of the selected view, so it stays selected and draws the next answer it can show.
+   */
+  private drawNotice(notice: AnswerNotice) {
     if (this.drawnPlugin) this.plugins[this.drawnPlugin].destroy?.();
     this.drawnPlugin = undefined;
     this.emptyFallbackElement();
     this.emptyPluginToolbar();
     while (this.pluginControls.firstChild) this.pluginControls.firstChild.remove();
     const messageEl = document.createElement("p");
-    addClass(messageEl, "yasr_noRows");
-    messageEl.textContent = "No results returned by the query";
-    this.resultsEl.replaceChildren(messageEl);
+    addClass(messageEl, notice.kind === "noRows" ? "yasr_noRows" : "yasr_notice");
+    messageEl.setAttribute("role", "status");
+    messageEl.dataset.notice = notice.kind;
+    messageEl.textContent = notice.text;
+    const children: HTMLElement[] = [messageEl];
+    if (notice.detail) {
+      const detailEl = document.createElement(notice.kind === "updateDone" ? "pre" : "p");
+      addClass(detailEl, "yasr_noticeDetail");
+      detailEl.textContent = notice.detail;
+      children.push(detailEl);
+    }
+    this.resultsEl.replaceChildren(...children);
     this.downloadMenu?.update();
-    this.updatePluginSelectors(compatiblePlugins);
+    // No view draws this answer, so none is marked as unable to: each stays selectable for the next answer
+    this.updatePluginSelectors(Object.keys(this.plugins));
   }
   //just an alias for `draw`. That way, we've got a consistent api with yasqe
   public refresh() {
@@ -539,7 +646,11 @@ export class Yasr extends EventEmitter {
       const nameEl = document.createElement("span");
       nameEl.textContent = name;
       button.appendChild(nameEl);
-      button.addEventListener("click", () => this.selectPlugin(pluginName));
+      button.addEventListener("click", () => {
+        // A view that can't show the current result is not selected (its title says why)
+        if (button.getAttribute("aria-disabled") === "true") return;
+        this.selectPlugin(pluginName);
+      });
       const li = document.createElement("li");
       li.setAttribute("role", "presentation");
       li.appendChild(button);
@@ -561,18 +672,15 @@ export class Yasr extends EventEmitter {
     const selectedPluginLabel = selectedPlugin?.label || this.getSelectedPluginName();
 
     const textElement = document.createElement("p");
-    textElement.innerText = `Could not render results with the ${selectedPluginLabel} plugin, the results currently are rendered with the ${fallbackPluginLabel} plugin. ${
-      this.getSelectedPlugin()?.helpReference ? "See " : ""
-    }`;
-
+    textElement.setAttribute("role", "status");
+    textElement.append(`${selectedPluginLabel} can't show this result, so it is shown in ${fallbackPluginLabel}.`);
     if (selectedPlugin?.helpReference) {
       const linkElement = document.createElement("a");
-      linkElement.innerText = `${selectedPluginLabel} documentation`;
+      linkElement.textContent = `${selectedPluginLabel} documentation`;
       linkElement.href = selectedPlugin.helpReference;
       linkElement.rel = "noopener noreferrer";
       linkElement.target = "_blank";
-      textElement.append(linkElement);
-      textElement.innerHTML += " for more information.";
+      textElement.append(" See the ", linkElement, " for what it needs.");
     }
 
     this.fallbackInfoEl.appendChild(textElement);
@@ -646,7 +754,8 @@ export class Yasr extends EventEmitter {
       getResults: () => this.results,
       getDrawnPlugin: () => {
         // Without rows no plugin is drawn: offer the response as received
-        const name = this.drawnPlugin || (this.hasNoRows() ? "response" : undefined);
+        const name =
+          this.drawnPlugin || (this.hasNoRows() || this.getAnswerNotice()?.kind === "webPage" ? "response" : undefined);
         const plugin = name ? this.plugins[name] : undefined;
         if (!name || !plugin) return undefined;
         return { plugin, name, label: plugin.label || name };
@@ -969,6 +1078,11 @@ export interface Config {
   persistencyExpire: number;
   getPlainQueryLinkToEndpoint: (() => string | undefined) | undefined;
   getDownloadFileName?: () => string | undefined;
+  /**
+   * Optional: whether the query that produced the shown answer is a query or an update. MatGUI sets it, so
+   * an update answered without content says "Update done" instead of an empty view.
+   */
+  getQueryMode?: () => "query" | "update" | undefined;
   plugins: { [pluginName: string]: PluginConfig };
   pluginOrder: string[];
   defaultPlugin: string;

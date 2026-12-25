@@ -50,7 +50,8 @@ export default class Response implements Plugin<PluginConfig> {
     if (!this.yasr.results) return false;
     if (!this.yasr.results.getOriginalResponseAsString) return false;
     var response = this.yasr.results.getOriginalResponseAsString();
-    if ((!response || response.length == 0) && this.yasr.results.getError()) return false; //in this case, show exception instead, as we have nothing to show anyway
+    // Without content there is nothing to show: yasr shows the error, or says that the update is done
+    if (!response || response.length == 0) return false;
     return true;
   }
   public getIcon() {

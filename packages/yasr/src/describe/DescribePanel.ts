@@ -21,6 +21,7 @@ import {
   parseDescribeResponse,
   pickLabel,
   pickTypes,
+  displayLiteralValue,
 } from "./describeParser";
 import {
   DescribeDirection,
@@ -807,7 +808,7 @@ export class DescribePanel {
     }
     span.className = "yasr_describe_literal";
     span.title = formatDescribeTerm(term);
-    span.textContent = term.value;
+    span.textContent = displayLiteralValue(term);
     if (term.lang || term.datatype) {
       const meta = document.createElement("span");
       meta.className = "yasr_describe_literalMeta";

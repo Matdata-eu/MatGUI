@@ -69,7 +69,9 @@ export function saveFile(data: string, filename: string, contentType: string) {
   if (data.startsWith("data:")) {
     url = data;
   } else {
-    url = window.URL.createObjectURL(new Blob([data], { type: contentType || "text/plain" }));
+    // A byte order mark lets Excel read a CSV file as UTF-8 (accented and non-Latin text)
+    const bom = isCsv(filename, contentType) && !data.startsWith("\ufeff") ? "\ufeff" : "";
+    url = window.URL.createObjectURL(new Blob([bom + data], { type: contentType || "text/plain" }));
     revoke = true;
   }
   const link = document.createElement("a");
@@ -77,6 +79,16 @@ export function saveFile(data: string, filename: string, contentType: string) {
   link.download = filename;
   link.click();
   if (revoke) window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+}
+
+function isCsv(filename: string, contentType: string): boolean {
+  return /\.csv$/i.test(filename) || /text\/csv/i.test(contentType || "");
+}
+
+/** The local date as YYYY-MM-DD, added to download file names so that downloads of the same tab don't overwrite */
+export function dateStamp(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 function extensionOf(filename: string): string | undefined {
@@ -164,7 +176,7 @@ export class DownloadMenu {
   private getViewDownload(): { info: DownloadInfo; label: string; name: string } | undefined {
     const drawn = this.host.getDrawnPlugin();
     if (!drawn?.plugin.download) return undefined;
-    const info = drawn.plugin.download(this.host.getFileName());
+    const info = drawn.plugin.download(this.getBaseName());
     return info ? { info, label: drawn.label, name: drawn.name } : undefined;
   }
 
@@ -202,8 +214,14 @@ export class DownloadMenu {
     return format ? `Download as ${format.label} (.${format.extension})` : "Download result";
   }
 
+  /** The host's file name (e.g. the tab name) with today's date */
+  private getBaseName(): string | undefined {
+    const name = this.host.getFileName();
+    return name ? `${name}-${dateStamp()}` : undefined;
+  }
+
   private getPayload(choice: DownloadChoice): Payload | undefined {
-    const baseName = this.host.getFileName() || "queryResults";
+    const baseName = this.getBaseName() || `queryResults-${dateStamp()}`;
     if (choice === "view") {
       const view = this.getViewDownload();
       if (!view) return undefined;

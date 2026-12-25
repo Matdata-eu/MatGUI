@@ -8,6 +8,7 @@
   "scripts": {
     "prepare": "husky",
     "build": "better-npm-run build",
+    "predev": "node updateVersion.js",
     "dev": "better-npm-run dev",
     "util:lint": "cross-env ESLINT_STRICT=true eslint --ext .tsx --ext .ts \"packages/*/src/**/*.{ts,tsx}\" \"test/**/*.ts\" \"packages/*/grammar/**/*.{ts,tsx}\"",
     "util:validateTs": "tsc -p ./tsconfig-validate.json --noEmit",

@@ -22,6 +22,7 @@ import "./rdf-download-browser.js";
 import "./endpoint-picker-browser.js";
 import "./keyboard-focus-browser.js";
 import "./no-rows-browser.js";
+import "./result-view-browser.js";
 import "./configured-credentials-browser.js";
 
 declare var window: Window & {
