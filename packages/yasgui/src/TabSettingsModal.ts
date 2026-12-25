@@ -1910,8 +1910,11 @@ export default class TabSettingsModal {
         category: "Query Editor (YASQE)",
         shortcuts: [
           { keys: ["Ctrl+Enter", "Cmd+Enter"], description: "Execute query" },
-          { keys: ["Ctrl+Space", "Cmd+Space"], description: "Trigger autocomplete" },
-          { keys: ["Ctrl+S", "Cmd+S"], description: "Save query to local storage" },
+          { keys: ["Ctrl+Space"], description: "Trigger autocomplete" },
+          {
+            keys: ["Ctrl+S", "Cmd+S"],
+            description: "Save the query to its workspace, or open the save dialog for a new query",
+          },
           { keys: ["Ctrl+Shift+F", "Cmd+Shift+F"], description: "Format query" },
           { keys: ["Ctrl+/", "Cmd+/"], description: "Toggle comment on selected lines" },
           { keys: ["Ctrl+Shift+D", "Cmd+Shift+D"], description: "Duplicate current line" },
@@ -1919,6 +1922,16 @@ export default class TabSettingsModal {
           { keys: ["Esc"], description: "Remove focus from editor" },
           { keys: ["Ctrl+Click"], description: "Find triples where URI is subject" },
           { keys: ["Ctrl+Shift+Click"], description: "Find triples where URI is object" },
+        ],
+      },
+      {
+        category: "Find and edit",
+        shortcuts: [
+          { keys: ["Ctrl+F", "Cmd+F"], description: "Find and replace in the query" },
+          { keys: ["F3", "Ctrl+G"], description: "Next match (Shift for the previous one)" },
+          { keys: ["Ctrl+Alt+G", "Cmd+Alt+G"], description: "Go to line" },
+          { keys: ["Ctrl+Z", "Cmd+Z"], description: "Undo" },
+          { keys: ["Ctrl+Y", "Ctrl+Shift+Z"], description: "Redo" },
         ],
       },
       {
@@ -1934,12 +1947,12 @@ export default class TabSettingsModal {
         category: "Matgui Tabs",
         shortcuts: [
           {
-            keys: ["Ctrl+Alt+Tab", "Cmd+Alt+Tab"],
-            description: "Switch to previously used Matgui tab",
+            keys: ["Ctrl+,", "Cmd+,"],
+            description: "Switch to the previously used Matgui tab (press again to go further back)",
           },
           {
-            keys: ["Ctrl+Alt+Shift+Tab", "Cmd+Alt+Shift+Tab"],
-            description: "Switch to next Matgui tab in recently used order",
+            keys: ["Ctrl+Alt+,", "Cmd+Alt+,"],
+            description: "Go forward again in the recently used order",
           },
         ],
       },

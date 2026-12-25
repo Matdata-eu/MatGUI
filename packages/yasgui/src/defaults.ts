@@ -3,23 +3,17 @@ import Yasr from "@matdata/yasr";
 import { default as Yasqe } from "@matdata/yasqe";
 import { CatalogueItem } from "./endpointSelect";
 import { defaultAiConfig } from "./ai/types";
+import { closestElementId, migrateStoragePrefix } from "@matdata/yasgui-utils";
 
 export default function initialize(): Config<CatalogueItem> {
   return {
     autofocus: true,
     endpointInfo: undefined,
     persistenceId: function (yasgui) {
-      //Traverse parents untl we've got an id
-      // Get matching parent elements
-      var id = "";
-      var elem: any = yasgui.rootEl;
-      if ((<any>elem).id) id = (<any>elem).id;
-      for (; elem && elem !== <any>document; elem = elem.parentNode) {
-        if (elem) {
-          if ((<any>elem).id) id = (<any>elem).id;
-          break;
-        }
-      }
+      // The id of the closest element with one, so instances in different containers keep their own tabs.
+      // Before 6.19 every instance used "yagui_"; move that saved state to the new key on first use.
+      const id = closestElementId(yasgui.rootEl);
+      migrateStoragePrefix("yagui__", "yagui_" + id + "_");
       return "yagui_" + id;
     },
     tabName: "Query",

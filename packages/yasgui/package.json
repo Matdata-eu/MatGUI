@@ -44,6 +44,7 @@
     "@matdata/yasqe": "^4.6.1",
     "@matdata/yasr": "^4.6.1",
     "@tarekraafat/autocomplete.js": "^7.2.0",
+    "@types/autosuggest-highlight": "^3.1.0",
     "autosuggest-highlight": "^3.1.1",
     "dompurify": "^3.5.1",
     "jsuri": "^1.3.1",
@@ -52,7 +53,6 @@
     "sortablejs": "^1.10.2"
   },
   "devDependencies": {
-    "@types/autosuggest-highlight": "^3.1.0",
     "@types/jsuri": "^1.3.30",
     "@types/lodash-es": "^4.17.3",
     "@types/node": "^22.5.4"

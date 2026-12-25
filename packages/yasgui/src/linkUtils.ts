@@ -10,20 +10,32 @@ export * from "./shareLinkSafety";
 /** Options of a share link, picked in the share popup */
 export type { ShareLinkOptions } from "@matdata/yasqe";
 var getUrlParams = function (_url?: string) {
-  var urlFromWindow = false;
-  if (!_url) {
-    _url = window.location.href;
-    urlFromWindow = true;
-  }
+  if (!_url) _url = window.location.href;
   var url = new JsUri(_url);
   if (url.anchor().length > 0) {
     //firefox does some decoding if we're using window.location.hash (e.g. the + sign in contentType settings)
     //Don't want this. So simply get the hash string ourselves
     url.query(url.anchor());
-    if (urlFromWindow) window.location.hash = ""; //clear hash
   }
   return url;
 };
+
+/**
+ * Remove the share link from the address bar once it is applied, so a reload doesn't open it again. Only called
+ * when the hash was a share link: anchors and routes of the host page stay as they are.
+ */
+function clearShareLinkHash() {
+  try {
+    const { pathname, search } = window.location;
+    window.history.replaceState(window.history.state, "", pathname + search);
+  } catch {
+    try {
+      window.location.hash = "";
+    } catch {
+      // Not allowed here (e.g. a sandboxed iframe); the link stays in the address bar
+    }
+  }
+}
 
 export type RequestArgs = { [argName: string]: string | string[] };
 export function appendArgsToUrl(_url: string, args: RequestArgs): string {
@@ -172,6 +184,7 @@ export function getConfigFromUrl(defaults: PersistedJson, _url?: string): Persis
     options.yasr.settings.pluginsConfig[options.yasr.settings.selectedPlugin] = pluginsConfig;
   }
   if (hasQuery) {
+    if (!_url) clearShareLinkHash();
     return options;
   }
 }

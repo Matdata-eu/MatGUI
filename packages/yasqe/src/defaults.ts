@@ -6,6 +6,7 @@
  */
 import { default as Yasqe, Config, PlainRequestConfig } from "./";
 import queryString from "query-string";
+import { closestElementId, migrateStoragePrefix } from "@matdata/yasgui-utils";
 export default function get() {
   const prefixCcApi = null; // null = use bundled prefix data (packages/yasqe/src/prefixes.json, refreshed each build)
   const config: Omit<Config, "requestConfig"> = {
@@ -108,17 +109,10 @@ SELECT * WHERE {
       yasqe.queryParamsToConfig(yasqe.getUrlParams());
     },
     persistenceId: function (yasqe: Yasqe) {
-      //Traverse parents untl we've got an id
-      // Get matching parent elements
-      let id = "";
-      let elem: any = yasqe.rootEl;
-      if ((<any>elem).id) id = (<any>elem).id;
-      for (; elem && elem !== <any>document; elem = elem.parentNode) {
-        if (elem) {
-          if ((<any>elem).id) id = (<any>elem).id;
-          break;
-        }
-      }
+      // The id of the closest element with one; before 6.19 the parents were not searched, so the saved state
+      // of an instance without an id of its own moves to the new key on first use
+      const id = closestElementId(yasqe.rootEl);
+      migrateStoragePrefix("yasqe__", "yasqe_" + id + "_");
       return "yasqe_" + id + "_query";
     },
     persistencyExpire: 60 * 60 * 24 * 30,

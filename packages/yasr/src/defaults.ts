@@ -1,18 +1,12 @@
 import { Config } from "./";
+import { closestElementId, migrateStoragePrefix } from "@matdata/yasgui-utils";
 export default function get(): Config {
   return {
     persistenceId: function (yasr) {
-      //Traverse parents untl we've got an id
-      // Get matching parent elements
-      var id = "";
-      var elem: any = yasr.rootEl;
-      if ((<any>elem).id) id = (<any>elem).id;
-      for (; elem && elem !== <any>document; elem = elem.parentNode) {
-        if (elem) {
-          if ((<any>elem).id) id = (<any>elem).id;
-          break;
-        }
-      }
+      // The id of the closest element with one; before 6.19 the parents were not searched, so the saved state
+      // of an instance without an id of its own moves to the new key on first use
+      const id = closestElementId(yasr.rootEl);
+      migrateStoragePrefix("yasr__", "yasr_" + id + "_");
       return "yasr_" + id;
     },
     getPlainQueryLinkToEndpoint: undefined,

@@ -2,14 +2,30 @@
 @import "@fortawesome/fontawesome-free/css/fontawesome.css";
 @import "@fortawesome/fontawesome-free/css/solid.css";
 
-// Main Matgui container - fills 100% of parent element
-// Parent element (typically body) should have height: 100%; width: 100%
+// Main Matgui container - fills 100% of the parent element, and stays inside it: give the parent a height
+// (e.g. height: 600px, or 100vh / 100% for a full page). Without one, MatGUI takes the height of its content.
 .yasgui {
   display: flex;
   flex-direction: column;
   height: 100%;
   width: 100%;
-  min-height: 800px; // Minimum to ensure usable UI (control bar + editor + yasr min)
+  min-height: 0;
+
+  // The parent has no height of its own (it grows with its content): give MatGUI a usable height instead of
+  // collapsing, at most the height of the window
+  &.yasgui--contentHeight {
+    min-height: min(800px, 100vh);
+    min-height: min(800px, 100dvh);
+  }
+
+  // Short screens (phones, a small embedding): the editor's saved height (300px by default) would leave
+  // little room for the results, so cap it at a third of the window. Fullscreen editing is unaffected.
+  @media (max-height: 760px) {
+    .tabPanel.orientation-vertical .yasqe:not(.fullscreen) .cm-editor {
+      max-height: 35vh;
+      max-height: 35dvh;
+    }
+  }
 
   a {
     color: #337ab7;

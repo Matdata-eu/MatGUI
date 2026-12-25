@@ -25,6 +25,7 @@ import "./keyboard-focus-browser.js";
 import "./no-rows-browser.js";
 import "./result-view-browser.js";
 import "./configured-credentials-browser.js";
+import "./embedding-browser.js";
 
 declare var window: Window & {
   Yasqe: typeof Yasqe;

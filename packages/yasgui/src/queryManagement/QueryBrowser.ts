@@ -93,6 +93,20 @@ export default class QueryBrowser {
     }
   }
 
+  private handleDocumentKeydown = (e: KeyboardEvent) => {
+    // The side panel handles Escape itself
+    if (!this.isOpen || this.host) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      this.close();
+    }
+  };
+
+  /** Remove the listener on the page; called by `Yasgui.destroy()` */
+  public destroy() {
+    document.removeEventListener("keydown", this.handleDocumentKeydown);
+  }
+
   constructor(yasgui: Yasgui) {
     this.yasgui = yasgui;
 
@@ -221,14 +235,7 @@ export default class QueryBrowser {
       if (e.target === this.rootEl) this.close();
     });
 
-    document.addEventListener("keydown", (e) => {
-      // The side panel handles Escape itself
-      if (!this.isOpen || this.host) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        this.close();
-      }
-    });
+    document.addEventListener("keydown", this.handleDocumentKeydown);
 
     this.close();
   }
