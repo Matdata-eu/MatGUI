@@ -1,7 +1,7 @@
 import { EventEmitter } from "events";
 import { merge, filter, mapValues, uniqueId } from "lodash-es";
 import getDefaults from "./defaults";
-import type { Plugin } from "./plugins";
+import type { Plugin, PluginConstructor } from "./plugins";
 import { Storage as YStorage, removeClass, addClass, hasClass } from "@matdata/yasgui-utils";
 import Parser from "./parsers";
 export { default as Parser } from "./parsers";
@@ -855,8 +855,8 @@ export class Yasr extends EventEmitter {
   }
 
   static defaults: Config = getDefaults();
-  static plugins: { [key: string]: typeof Plugin & { defaults?: any } } = {};
-  static registerPlugin(name: string, plugin: typeof Plugin, enable = true) {
+  static plugins: { [key: string]: PluginConstructor } = {};
+  static registerPlugin(name: string, plugin: PluginConstructor, enable = true) {
     Yasr.plugins[name] = plugin;
     if (enable) {
       Yasr.defaults.plugins[name] = { enabled: true };
@@ -896,6 +896,8 @@ export interface PluginConfig {
   dynamicConfig?: any;
   staticConfig?: any;
   enabled?: boolean;
+  /** Plugins read their own options here too, e.g. `plugins: { Geo: { defaultColor: "#ff5722" } }` */
+  [option: string]: any;
 }
 export interface Config {
   persistenceId: ((yasr: Yasr) => string) | string | null;
@@ -906,6 +908,8 @@ export interface Config {
   getPlainQueryLinkToEndpoint: (() => string | undefined) | undefined;
   getDownloadFileName?: () => string | undefined;
   plugins: { [pluginName: string]: PluginConfig };
+  /** Options of plugins that read them from here, keyed by the name the plugin is registered under (e.g. `Table`) */
+  pluginsOptions?: { [pluginName: string]: any };
   pluginOrder: string[];
   defaultPlugin: string;
 
@@ -943,7 +947,7 @@ export interface Config {
   assistant?: AssistantHooks;
 }
 
-export function registerPlugin(name: string, plugin: typeof Plugin, enable = true) {
+export function registerPlugin(name: string, plugin: PluginConstructor, enable = true) {
   Yasr.plugins[name] = plugin;
   if (enable) {
     Yasr.defaults.plugins[name] = { enabled: true };
@@ -960,7 +964,7 @@ Yasr.registerPlugin("boolean", YasrPluginBoolean.default as any);
 Yasr.registerPlugin("response", YasrPluginResponse.default as any);
 Yasr.registerPlugin("error", YasrPluginError.default as any);
 
-export type { Plugin, DownloadInfo } from "./plugins";
+export type { Plugin, PluginConstructor, DownloadInfo } from "./plugins";
 export type { DescribeOptions } from "./describe/DescribePanel";
 export type { DescribeDirection } from "./describe/resourceQuery";
 export { buildSubjectOfQuery, buildObjectOfQuery } from "./plugins/response/uriUtils";

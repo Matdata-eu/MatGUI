@@ -1,6 +1,7 @@
 // "AI" view of the side panel (see AiPanel.ts) and the AI section of the settings (AiSettingsForm.ts)
 // Accent of the privacy notice and of the selected service in the settings
-:root {
+:root,
+:host {
   --yasgui-ai-accent: #4f46e5;
   --yasgui-ai-accent-soft: rgba(79, 70, 229, 0.06);
 }

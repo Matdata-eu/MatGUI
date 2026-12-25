@@ -506,6 +506,8 @@ export class Tab extends EventEmitter {
 
   private handleKeyDown = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
+    // Keys typed in the host page's own fields, or meant for another MatGUI instance on the page
+    if (!this.yasgui.isKeyboardTarget(event)) return;
 
     // Ctrl+, → backward (less recently used), Ctrl+Alt+, → forward (more recently used)
     // Ctrl+Tab / Ctrl+Shift+Tab cannot be used: the browser intercepts them before keydown fires
@@ -2261,6 +2263,7 @@ export class Tab extends EventEmitter {
     document.documentElement.removeEventListener("mouseup", this.stopVerticalDrag, false);
 
     this.removeAllListeners();
+    this.detachKeyboardListeners();
     this.insertMenu?.destroy();
     this.settingsModal?.destroy();
     this.endpointSelect?.destroy();

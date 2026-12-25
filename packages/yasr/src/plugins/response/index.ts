@@ -82,8 +82,10 @@ export default class Response implements Plugin<PluginConfig> {
       value = lines.slice(0, config.maxLines).join("\n");
     }
 
-    // Detect current theme from document
-    const isDarkTheme = document.documentElement.getAttribute("data-theme") === "dark";
+    // Theme of the closest themed element (the MatGUI instance), so two instances or a host page's own
+    // data-theme don't mix them up
+    const themed = this.yasr.rootEl.closest("[data-theme]");
+    const isDarkTheme = (themed || document.documentElement).getAttribute("data-theme") === "dark";
 
     const extensions: Extension[] = [
       EditorState.readOnly.of(true),

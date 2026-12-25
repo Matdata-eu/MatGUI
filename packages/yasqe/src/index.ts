@@ -651,17 +651,20 @@ export class Yasqe extends EditorFacade {
     };
 
     // Close hamburger menu when clicking outside
-    document.addEventListener("click", (e) => {
-      if (
-        this.hamburgerMenu &&
-        this.hamburgerBtn &&
-        !this.hamburgerMenu.contains(e.target as Node) &&
-        !this.hamburgerBtn.contains(e.target as Node)
-      ) {
-        this.closeHamburgerMenu();
-      }
-    });
+    document.removeEventListener("click", this.handleHamburgerOutsideClick);
+    document.addEventListener("click", this.handleHamburgerOutsideClick);
   }
+
+  private handleHamburgerOutsideClick = (e: MouseEvent) => {
+    if (
+      this.hamburgerMenu &&
+      this.hamburgerBtn &&
+      !this.hamburgerMenu.contains(e.target as Node) &&
+      !this.hamburgerBtn.contains(e.target as Node)
+    ) {
+      this.closeHamburgerMenu();
+    }
+  };
 
   private toggleHamburgerMenu() {
     if (!this.hamburgerMenu || !this.hamburgerBtn) return;
@@ -2272,6 +2275,7 @@ export class Yasqe extends EditorFacade {
     this.unregisterEventListeners();
     this.horizontalResizeWrapper?.removeEventListener("mousedown", this.initDrag, false);
     this.horizontalResizeWrapper?.removeEventListener("dblclick", this.expandEditor);
+    document.removeEventListener("click", this.handleHamburgerOutsideClick);
     if (this.snippetsClickHandler) {
       document.removeEventListener("click", this.snippetsClickHandler);
       this.snippetsClickHandler = undefined;

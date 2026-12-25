@@ -132,10 +132,9 @@ export default class SidePanel {
   private handleGlobalKeydown = (event: KeyboardEvent) => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     if (event.key.toLowerCase() !== "b" || !this.views.size) return;
-    const target = event.target as Node | null;
-    if (!target || !(this.yasgui.rootEl.contains(target) || target === document.body)) return;
+    if (!this.yasgui.isKeyboardTarget(event)) return;
     // Inside a text field Ctrl+B is left alone; the query editor is not one of those
-    const el = target as HTMLElement;
+    const el = ((typeof event.composedPath === "function" && event.composedPath()[0]) || event.target) as HTMLElement;
     if (el.closest?.("input, textarea, [contenteditable='true']") && !el.closest?.(".yasqe")) return;
     event.preventDefault();
     if (this.state.open && !this.state.collapsed) {
