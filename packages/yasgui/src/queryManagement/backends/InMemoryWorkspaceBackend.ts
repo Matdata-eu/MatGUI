@@ -121,6 +121,9 @@ export default class InMemoryWorkspaceBackend implements WorkspaceBackend {
     const versions = this.versionsByQueryId.get(queryId) || [];
 
     const latest = versions[versions.length - 1];
+    if (options?.createOnly && latest) {
+      throw new WorkspaceBackendError("ALREADY_EXISTS", `A query file named '${basename(queryId)}' already exists.`);
+    }
     if (options?.expectedVersionTag && latest && options.expectedVersionTag !== latest.id) {
       throw new WorkspaceBackendError("CONFLICT", "Version tag mismatch");
     }

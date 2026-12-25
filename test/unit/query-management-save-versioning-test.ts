@@ -28,6 +28,7 @@ describe("Query management - save versioning", () => {
       filename: "q.sparql",
       queryText: "SELECT 1 WHERE {}",
       message: "v2",
+      currentQueryId: "q.sparql",
     });
 
     const versions = await backend.listVersions("q.sparql");

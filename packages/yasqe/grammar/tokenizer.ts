@@ -788,7 +788,12 @@ export default function (config: TokenizerConfig = {}): StreamParser<State> {
 
             state.complete = allNillable;
             if (state.storeProperty && tokenCat != "punc") {
-              state.lastProperty = tokenOb.string;
+              // A prefixed name is split into its prefix and local name (see PNAME_LN above):
+              // store the whole name, e.g. `rdf:type` rather than `rdf:`
+              // (set while this token was read; the compiler only sees it being cleared above)
+              const localName = state.pendingToken as Token | undefined;
+              state.lastProperty =
+                tokenOb.cat === "PNAME_LN_PREFIX" && localName ? tokenOb.string + localName.string : tokenOb.string;
               state.lastPropertyIndex = tokenOb.start;
               state.storeProperty = false;
             } else if (tokenCat === "." || tokenCat === ";") {

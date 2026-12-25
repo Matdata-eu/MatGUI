@@ -239,7 +239,7 @@ LIMIT 10
 
 Matgui automatically saves:
 
-- Your queries in local storage
+- Your queries in local storage, shortly after you stop typing and when you close or reload the page
 - Tab configurations
 - User preferences (theme, layout, etc.)
 
@@ -431,11 +431,11 @@ The endpoint picker shows the label of the current endpoint (when it has one) fo
 - **Endpoints**: the endpoints you used before, filtered while you type. Hover an entry and click × to remove it from your history
 - **Manage endpoints**: opens the **Endpoints** section of the settings
 
-Type a URL and press `Enter` to use an endpoint that is not in the list. Press `Esc` to close the dropdown without changing anything.
+Type a URL and press `Enter` to use an endpoint that is not in the list; clicking elsewhere (for example **Run**) uses the typed URL too. An address without `https://`, such as `dbpedia.org/sparql`, gets it added (`http://` for `localhost`). Text that is not a URL picks the endpoint it matches when exactly one does; otherwise the picker says why it can't use the text. Press `Esc` to close the dropdown without changing anything, or clear the field to keep the current endpoint.
 
 ### Run and Stop
 
-**Run** sits at the right of the card head and shows the shortcut (`Ctrl ↵`, or `⌘ ↵` on a Mac). While a query runs, the button turns into **Stop**: click it to cancel the request. When the query contains a syntax error, the play icon is replaced by an amber warning icon and the tooltip says so; you can still run the query.
+**Run** sits at the right of the card head and shows the shortcut (`Ctrl ↵`, or `⌘ ↵` on a Mac). While a query runs, the button turns into **Stop**: click it to cancel the request. MatGUI says "Query stopped" and keeps the previous result on screen. When the query contains a syntax error, the play icon is replaced by an amber warning icon and the tooltip says so; you can still run the query.
 
 ### Insert Menu
 
@@ -906,7 +906,7 @@ Ctrl+clicking on `http://dbpedia.org/resource/European_Union` automatically quer
 
 ### Class and Property Autocomplete
 
-Press `Ctrl+Space` after `a` (or `rdf:type`) to get class suggestions, or in the position of a property to get property suggestions. MatGUI suggests:
+Press `Ctrl+Space` after `a`, `rdf:type`, `rdfs:domain` or `rdfs:range` to get class suggestions, or in the position of a property to get property suggestions (also before you type anything there). MatGUI suggests:
 
 1. **Used in this endpoint**: the classes and properties the endpoint of the tab actually uses, most used first, with the number of instances (classes) or triples (properties) next to them. This also covers vocabularies that are not registered anywhere, such as railML 3, the ERA ontology or your own ontologies.
 2. **Linked Open Vocabularies**: matching classes and properties of the most used vocabularies in [LOV](https://lov.linkeddata.es/dataset/lov/). MatGUI ships this list, so no request is made to LOV while you type. Terms that the endpoint already suggested are not repeated, and a term is inserted as a prefixed name with its `PREFIX` when LOV knows the vocabulary's preferred prefix. The ERA ontology (`era:`), railML 3 (`railml:`), RailTopoModel (`rtm:`) and the SPARQL Anything vocabularies (`fx:`, `fxe:`, see below) are always included, even though they are not in LOV.
@@ -1176,8 +1176,8 @@ Changes apply at once: there is no Save button. The footer shows **Saved** after
 **General:**
 
 - **Appearance**: the theme (Light, Dark or System) and the editor theme for light and for dark mode
-- **Requests**: the request method (POST or GET), the results format (Accept header of SELECT and ASK queries), the graph format (Accept header of CONSTRUCT and DESCRIBE queries) and custom HTTP headers. These apply to every tab, including tabs you open later
-- **Before running a query**: format the query, check CONSTRUCT variables, and show IRI information on hover (see [IRI Hover Info](#iri-hover-info))
+- **Requests**: the request method (POST or GET), the results format (Accept header of SELECT and ASK queries; with CSV or TSV, ASK queries still ask for JSON first, as those formats have no standard form for a yes/no answer), the graph format (Accept header of CONSTRUCT and DESCRIBE queries) and custom HTTP headers. These apply to every tab, including tabs you open later
+- **Before running a query**: format the query, check CONSTRUCT variables, and show IRI information on hover (see [IRI Hover Info](#iri-hover-info)). Formatting before a run only changes a query you edited since it was opened, keeps the cursor where it was, and leaves a query the formatter can't read as it is (the Format button still falls back to the legacy formatter)
 
 **Endpoints:**
 
@@ -1414,7 +1414,7 @@ Note: the recommended type of workspace is SPARQL. It is more feature rich (allo
   - You can **select an existing workspace** from the dropdown to reuse already-stored managed queries and collaborate with others using the same workspace.
   - Or choose **"➕ Enter new workspace IRI"** from the dropdown to create a fresh workspace. This reveals a text field where you can enter a custom IRI for your new workspace.
   - If the query for existing workspaces fails (e.g., due to permissions), the dropdown will show "Failed to load workspaces" and you can still enter a new workspace IRI manually.
-- **Default graph (optional)**: the named graph to read/write workspace data in (sent as `default-graph-uri`). Leave empty to use the store’s default dataset behavior.
+- **Default graph (optional)**: the named graph to read/write workspace data in. Queries send it as `default-graph-uri`; updates name it in the update itself (`INSERT DATA { GRAPH <…> { … } }` or `WITH <…>`). Leave empty to use the store’s default graph.
 
 **URI minting strategy:**
 
@@ -1648,6 +1648,8 @@ A value in `workspace.json` wins over the file header; without either, the file 
 
 - Use the tab context menu action **Save as managed query**, or **Save current tab** at the bottom of the Queries view
 - Saving the same query text does not create a new version; changing text creates a new version
+- If another query with the same name (Git: the same file) already exists in that folder, MatGUI asks before it replaces it. Choose **Replace** to save over it (its earlier versions stay in the history) or **Cancel** to pick another name
+- Renaming or moving a query to a name that is already taken in the folder is refused, so no file is overwritten. Renaming a Git query keeps unsaved edits in the tab; they are not committed with the rename
 
 **Copy URI of a managed query:**
 
@@ -1819,8 +1821,8 @@ Displays SELECT query results in an interactive, high-performance table with adv
   - **Ellipsis Mode**: Truncate long cell content with "..." (hover for tooltip or click for modal)
   - **Fit Controls**: Fit table to data width or window width
 - **Smart Formatters**: Auto-render columns based on variable name suffixes — `stars` (star ratings, for values from 0 to 5), `percent` (progress bars that show the real value; only the bar is limited to 0-100), `image` (images), `color`/`colour` (color swatches), and `description` (wrapping text)
-- **Decimal Places**: Configure a fixed number of fraction digits for `xsd:float`, `xsd:double`, and `xsd:decimal` literals, or leave unset to show raw values
-- **Describe Resource**: Ctrl+click (or Cmd+click on macOS) any URI to run a background query for the triples where it is the **subject**, or Ctrl+Shift+click for the triples where it is the **object**, and view them in a modal. Right-click a URI for the same options, or to run them as a new query that replaces the editor query
+- **Decimal Places**: Configure a fixed number of fraction digits for `xsd:float`, `xsd:double`, and `xsd:decimal` literals, or leave unset to show raw values. A number that would lose too much this way keeps three significant digits (`0.000123456` shows as `0.000123`, not `0.00`); the tooltip, copies and exports always have the full value
+- **Describe Resource**: Ctrl+click (or Cmd+click on macOS) any URI to run a background query for the triples where it is the **subject**, or Ctrl+Shift+click for the triples where it is the **object**, and view them in a modal. Right-click a URI for the same options, to run them as a new query that replaces the editor query, or to copy the URI with **Copy URI**
 - **Describe Navigation**: Ctrl+click (or Ctrl+Shift+click) a URI inside the describe modal to hop to that resource. Use the ◀ / ▶ buttons in the modal header (or `Alt+←` / `Alt+→`) to step back and forward through the resources you visited, and ⏮ to return to the resource you started from
 
 **Controls:**

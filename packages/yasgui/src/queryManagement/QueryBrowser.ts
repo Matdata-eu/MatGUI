@@ -65,6 +65,8 @@ export default class QueryBrowser {
 
   /** Set when the browser is shown as the "Queries" view of the side panel instead of an overlay drawer */
   private host?: SidePanel;
+  /** Where the fixed-position tooltip and context menus go (the overlay root is hidden in the side panel) */
+  private floatingHostEl?: HTMLElement;
   private saveTabButton?: HTMLButtonElement;
 
   private entrySignature(entry: FolderEntry): string {
@@ -244,8 +246,9 @@ export default class QueryBrowser {
     this.drawerEl.removeAttribute("role");
     this.drawerEl.removeAttribute("aria-modal");
     container.appendChild(this.drawerEl);
-    // The tooltip is position: fixed; keep it out of the hidden overlay root
-    sidePanel.getElement().appendChild(this.tooltipEl);
+    // The tooltip and the context menus are position: fixed; keep them out of the hidden overlay root
+    this.floatingHostEl = sidePanel.getElement();
+    this.floatingHostEl.appendChild(this.tooltipEl);
 
     this.saveTabButton = document.createElement("button");
     this.saveTabButton.type = "button";
@@ -971,7 +974,8 @@ export default class QueryBrowser {
 
     if (!menu.childElementCount) return;
 
-    this.rootEl.appendChild(menu);
+    this.hideTooltip();
+    (this.floatingHostEl || this.rootEl).appendChild(menu);
     this.queryContextMenuEl = menu;
 
     // Position near the cursor, clamping to the viewport.
@@ -1085,7 +1089,8 @@ export default class QueryBrowser {
 
     if (!menu.childElementCount) return;
 
-    this.rootEl.appendChild(menu);
+    this.hideTooltip();
+    (this.floatingHostEl || this.rootEl).appendChild(menu);
     this.queryContextMenuEl = menu;
 
     const VIEWPORT_PADDING = 4;
@@ -1389,6 +1394,8 @@ export default class QueryBrowser {
 
   public async refresh() {
     const runId = ++this.refreshRunId;
+    // The rows are drawn again: a hovered row is replaced without a mouseleave
+    this.hideTooltip();
     this.updateSaveTabButton();
     this.ensureWorkspaceSelection();
     this.renderWorkspaceSelect();

@@ -199,15 +199,7 @@ export interface ExecuteQueryOptions {
   customEndpoint?: string;
 }
 
-const GRAPH_ARG_NAMES = [
-  "default-graph-uri",
-  "named-graph-uri",
-  "using-graph-uri",
-  "using-named-graph-uri",
-  // getUrlArguments uses these (trailing space) names for update queries
-  "using-graph-uri ",
-  "using-named-graph-uri ",
-];
+const GRAPH_ARG_NAMES = ["default-graph-uri", "named-graph-uri", "using-graph-uri", "using-named-graph-uri"];
 
 export async function executeQuery(
   yasqe: Yasqe,
@@ -336,8 +328,8 @@ export async function executeQuery(
     }
     return queryResponse;
   } catch (e) {
-    if (e instanceof Error && e.message === "Aborted") {
-      // The query was aborted. We should not do or draw anything
+    if (isAbort(e)) {
+      // The query was stopped. We should not do or draw anything: the previous result stays
     } else {
       // Check if this is a network/CORS error from fetch (not an error we threw with status info)
       if (e instanceof Error && !("status" in e)) {
@@ -356,6 +348,12 @@ export async function executeQuery(
   }
 }
 
+/** A stopped request: browsers reject with an AbortError ("signal is aborted without reason" in Chrome) */
+function isAbort(e: unknown): boolean {
+  const error = e as { name?: string; message?: string } | undefined;
+  return !!error && (error.name === "AbortError" || error.message === "Aborted");
+}
+
 export type RequestArgs = { [argName: string]: string | string[] };
 export function getUrlArguments(yasqe: Yasqe, _config: Config["requestConfig"]): RequestArgs {
   var queryMode = yasqe.getQueryMode();
@@ -370,7 +368,7 @@ export function getUrlArguments(yasqe: Yasqe, _config: Config["requestConfig"]):
    */
   const namedGraphs = isFunction(config.namedGraphs) ? config.namedGraphs(yasqe) : config.namedGraphs;
   if (namedGraphs && namedGraphs.length > 0) {
-    let argName = queryMode === "query" ? "named-graph-uri" : "using-named-graph-uri ";
+    let argName = queryMode === "query" ? "named-graph-uri" : "using-named-graph-uri";
     data[argName] = namedGraphs;
   }
   /**
@@ -378,7 +376,7 @@ export function getUrlArguments(yasqe: Yasqe, _config: Config["requestConfig"]):
    */
   const defaultGraphs = isFunction(config.defaultGraphs) ? config.defaultGraphs(yasqe) : config.defaultGraphs;
   if (defaultGraphs && defaultGraphs.length > 0) {
-    let argName = queryMode == "query" ? "default-graph-uri" : "using-graph-uri ";
+    let argName = queryMode == "query" ? "default-graph-uri" : "using-graph-uri";
     data[argName] = defaultGraphs;
   }
 
@@ -410,6 +408,10 @@ export function getAcceptHeader(yasqe: Yasqe, _config: Config["requestConfig"]) 
       acceptHeader = isFunction(config.acceptHeaderSelect)
         ? config.acceptHeaderSelect(yasqe)
         : config.acceptHeaderSelect;
+      // CSV and TSV have no standard form for an ASK answer: ask for JSON, else XML, before the chosen format
+      if (qType == "ASK" && acceptHeader && !/json|xml/.test(acceptHeader)) {
+        acceptHeader = `application/sparql-results+json,application/sparql-results+xml;q=0.9,${acceptHeader};q=0.8`;
+      }
     }
   }
   return acceptHeader;
@@ -517,11 +519,26 @@ export function getAsCurlString(yasqe: Yasqe, _config?: Config["requestConfig"])
 }
 
 /**
- * Escape PowerShell string by handling special characters
+ * Escape a string for use between double quotes in PowerShell
  */
-function escapePowerShellString(str: string): string {
+export function escapePowerShellString(str: string): string {
   // Escape backtick, double quote, and dollar sign
   return str.replace(/`/g, "``").replace(/"/g, '`"').replace(/\$/g, "`$");
+}
+
+/**
+ * PowerShell lines that assign `text` to the variable `name`, taken literally: nothing in it is expanded.
+ *
+ * Uses a single-quoted here-string, which keeps the text readable and editable. A here-string ends at a line
+ * that starts with `'@`; text with such a line is written as a joined list of single-quoted lines instead.
+ */
+export function powerShellLiteralAssignment(name: string, text: string): string[] {
+  const textLines = text.split(/\r?\n/);
+  if (!textLines.some((line) => /^\s*'@/.test(line))) {
+    return [`$${name} = @'`, ...textLines, `'@`];
+  }
+  const quoted = textLines.map((line) => `    '${line.replace(/'/g, "''")}'`);
+  return [`$${name} = @(`, ...quoted, ') -join "`n"'];
 }
 
 /**
@@ -593,9 +610,7 @@ export function getAsPowerShellString(yasqe: Yasqe, _config?: Config["requestCon
     if (queryParam) {
       // Handle both string and string[] cases - use first element if array
       const queryText = Array.isArray(queryParam) ? queryParam[0] : queryParam;
-      lines.push(`$${queryParamName} = @"`);
-      lines.push(queryText);
-      lines.push(`"@`);
+      lines.push(...powerShellLiteralAssignment(queryParamName, queryText));
       lines.push("");
     }
 
@@ -633,8 +648,8 @@ export function getAsPowerShellString(yasqe: Yasqe, _config?: Config["requestCon
     console.warn("Unexpected request-method for PowerShell", ajaxConfig.reqMethod);
     const body = queryString.stringify(ajaxConfig.args);
     lines.push("$params = @{");
-    lines.push(`    Uri = "${url}"`);
-    lines.push(`    Method = "${ajaxConfig.reqMethod}"`);
+    lines.push(`    Uri = "${escapePowerShellString(url)}"`);
+    lines.push(`    Method = "${escapePowerShellString(ajaxConfig.reqMethod)}"`);
     if (headersLines.length > 0) {
       lines.push("    Headers = @{");
       lines.push(headersLines.join("\n"));
@@ -642,7 +657,7 @@ export function getAsPowerShellString(yasqe: Yasqe, _config?: Config["requestCon
     }
     if (body) {
       lines.push(`    ContentType = "application/x-www-form-urlencoded"`);
-      lines.push(`    Body = "${body.replace(/"/g, '`"')}"`);
+      lines.push(`    Body = "${escapePowerShellString(body)}"`);
     }
     lines.push(`    OutFile = "sparql-generated.${fileExtension}"`);
     lines.push("}");

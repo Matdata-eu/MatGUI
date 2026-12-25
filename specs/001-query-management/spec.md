@@ -129,7 +129,7 @@ As a user, I can add, edit, and remove workspaces so I can organize queries acro
 - **FR-018**: Users MUST be able to delete a workspace configuration without deleting remote data.
 - **FR-019**: The system MUST create a new managed-query version only when the query text changes.
 - **FR-020**: When opening a managed query that has an associated endpoint, the system MUST set the active endpoint to the endpoint associated with that query/version.
-- **FR-021**: If the user saves a managed query to an existing filename/path, the system MUST overwrite the existing managed query (creating a new version as applicable).
+- **FR-021**: If the user saves a managed query to an existing filename/path that is not the query the tab was opened from, the system MUST ask for confirmation first; after confirmation it overwrites the existing managed query (creating a new version as applicable). Renames and moves MUST NOT overwrite an existing query.
 - **FR-022**: For Git-based workspaces, managed queries MUST be stored as plain `.rq` files (or `.sparql` for backwards compatibility) containing only the SPARQL query text (no endpoint metadata).
 
 ### Assumptions

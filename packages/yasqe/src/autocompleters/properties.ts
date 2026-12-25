@@ -10,7 +10,7 @@ var conf: Autocompleter.CompleterConfig = {
   },
   isValidCompletionPosition: function (yasqe) {
     const token = yasqe.getCompleteToken();
-    if (token.string.length == 0) return false; //we want -something- to autocomplete
+    // An empty position is fine too: Ctrl+Space there lists the endpoint's most used properties
     if (token.string[0] === "?" || token.string[0] === "$") return false; // we are typing a var
     if (token.state.possibleCurrent.indexOf("a") >= 0) return true; // predicate pos
     return false;

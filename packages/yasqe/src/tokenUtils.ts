@@ -1,6 +1,15 @@
 import { default as Yasqe, Token, Position } from "./";
 
 /**
+ * Whether a token type denotes punctuation. The tokenizer styles brackets as
+ * `bracket bracket-level-N` / `bracket bracket-paren` / `bracket bracket-mismatch` instead of
+ * `punc`, so a plain `=== "punc"` check would miss `{ } ( ) [ ]`.
+ */
+export function isPunctuationToken(type: string | null | undefined): boolean {
+  return !!type && (type === "punc" || type.split(/\s+/).some((t) => t === "punc" || t === "bracket"));
+}
+
+/**
  * When typing a query, this query is sometimes syntactically invalid, causing
  * the current tokens to be incorrect This causes problem for autocompletion.
  * http://bla might result in two tokens: http:// and bla. We'll want to combine
@@ -23,11 +32,15 @@ function expandTokenToStart(yasqe: Yasqe, token: Token, cur: Position): Token {
     ch: token.start,
   });
 
-  if ((token.type === "punc" || token.type === "error") && !token.state.possibleFullIri && !token.state.inPrefixDecl) {
+  if (
+    (isPunctuationToken(token.type) || token.type === "error") &&
+    !token.state.possibleFullIri &&
+    !token.state.inPrefixDecl
+  ) {
     token.state.possibleCurrent = token.state.possibleNext;
     return token;
   }
-  if (prevToken.type === "punc" && !prevToken.state.possibleFullIri && !prevToken.state.inPrefixDecl) {
+  if (isPunctuationToken(prevToken.type) && !prevToken.state.possibleFullIri && !prevToken.state.inPrefixDecl) {
     //assuming this is a path expression. Should not expand the token anymore
     //Also checking whether current token isnt an error, to avoid stopping on iri path delimiters
     return token;
