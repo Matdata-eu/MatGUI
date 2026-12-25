@@ -1775,9 +1775,16 @@ wget 'https://example.com/sparql' \
 
 YASR (Results Viewer) uses plugins to visualize query results in different formats. The appropriate plugin is automatically selected based on your query type and results.
 
+- A view that can't show the current result is greyed out in the results header; hover it to see why. It can't be selected until a result it can show arrives.
+- When the selected view can't show a result, MatGUI shows it in the best view that can (for example the Table after a Chart, the Graph for a CONSTRUCT result after the Map) and says so above the result.
+- An update that the endpoint answers without content shows **Update done** with the time it took.
+- When the endpoint address returns a web page instead of SPARQL results, MatGUI says so; the **Response** view shows the page source.
+
 ### Downloading results
 
 **Download** in the results header saves the result. For a SELECT or ASK query it saves what the active view offers, such as CSV from the Table view.
+
+The file is named after the tab with the date, for example `Query-2026-12-25.csv`. CSV files start with a byte order mark, so Excel reads accented and non-Latin text correctly.
 
 For a CONSTRUCT or DESCRIBE query (a graph result), the arrow next to **Download** opens a menu of formats. MatGUI converts the result in your browser, so this works whatever format the endpoint sent and needs no second request:
 

@@ -9,7 +9,12 @@ import {
   toPrefixedName,
   INCOMING_TRIPLE_LIMIT,
 } from "../../packages/yasr/src/describe/resourceQuery.js";
-import { parseDescribeResponse, pickLabel, pickTypes } from "../../packages/yasr/src/describe/describeParser.js";
+import {
+  displayLiteralValue,
+  parseDescribeResponse,
+  pickLabel,
+  pickTypes,
+} from "../../packages/yasr/src/describe/describeParser.js";
 import { DescribeHistory } from "../../packages/yasr/src/describe/describeHistory.js";
 import {
   clampDockedWidth,
@@ -180,5 +185,21 @@ ex:a a ex:Type ;
       store["yasr_describeLayout"] = "not json";
       expect(loadLayout(storage)).to.deep.equal({ mode: "docked", width: 400 });
     });
+  });
+});
+
+describe("displayLiteralValue", function () {
+  const XSD = "http://www.w3.org/2001/XMLSchema#";
+  it("shows doubles and floats in plain notation", function () {
+    chai.expect(displayLiteralValue({ value: "5.0970903E1", datatype: XSD + "double" })).to.equal("50.970903");
+    chai.expect(displayLiteralValue({ value: "4.5e0", datatype: XSD + "float" })).to.equal("4.5");
+    chai.expect(displayLiteralValue({ value: "-1.0E-7", datatype: XSD + "double" })).to.equal("-1e-7");
+  });
+  it("keeps other literals and special values as written", function () {
+    chai.expect(displayLiteralValue({ value: "INF", datatype: XSD + "double" })).to.equal("INF");
+    chai.expect(displayLiteralValue({ value: "NaN", datatype: XSD + "double" })).to.equal("NaN");
+    chai.expect(displayLiteralValue({ value: "5.0E1", datatype: XSD + "string" })).to.equal("5.0E1");
+    chai.expect(displayLiteralValue({ value: "5.0E1" })).to.equal("5.0E1");
+    chai.expect(displayLiteralValue({ value: "0012", datatype: XSD + "decimal" })).to.equal("0012");
   });
 });

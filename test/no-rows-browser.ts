@@ -120,6 +120,6 @@ describe("An answer without rows", function () {
     await page.click(".yasr_btn.select_Geo");
     await setResponse(answer([{ w: { type: "literal", value: "no geometry" } }]));
     await page.waitForFunction(() => !!document.querySelector(".yasr_fallback_info")?.textContent);
-    expect(await fallbackText()).to.contain("Could not render results with the Geo plugin");
+    expect(await fallbackText()).to.contain("Geo can't show this result, so it is shown in Table.");
   });
 });
