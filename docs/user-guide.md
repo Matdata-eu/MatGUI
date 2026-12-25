@@ -1957,7 +1957,7 @@ Visualizes RDF data as an interactive node-edge graph with advanced customizatio
 - **✋ Drag & Drop**: Reorganize nodes by dragging (nodes stay pinned after manual drag)
 - **💬 Rich HTML Tooltips**: Display node type, value, namespace, and datatype information on hover
 - **🌓 Theme Support**: Automatic light/dark mode detection with dynamic color switching
-- **♿ Accessibility**: WCAG AA color contrast, keyboard navigation support
+- **♿ Accessibility**: WCAG AA color contrast, keyboard navigation and screen reader announcements (see [Keyboard and screen readers](#graph-keyboard))
 
 **Best For:**
 
@@ -2058,12 +2058,32 @@ The graph plugin supports **interactive node expansion** via double-clicking. Th
 
 How It Works:
 
-1. **Double-click a blue URI node** in the graph
-2. The node's border turns **orange and thickens** (loading state)
-3. A `DESCRIBE <uri>` query is sent to the SPARQL endpoint
-4. **New triples are merged** into the existing graph
-5. Node's border returns to normal width with **thicker border (3px) to indicate expansion**
-6. Graph layout and zoom level are **preserved**
+1. **Double-click a blue URI node** in the graph (or select it with N and press Enter)
+2. The node's border turns **orange and thickens** and an "Expanding …" badge shows (loading state)
+3. A `DESCRIBE <uri>` query is sent to the SPARQL endpoint, with the endpoint and authentication settings of the tab
+4. The labels of the new resources are fetched in one more query, so the new nodes show a name (and, in compact mode, their class icon)
+5. **New triples are merged** into the existing graph; the new nodes start around the expanded node and the layout settles at once
+6. The expanded node gets a **ring in the text colour**
+7. The zoom level is **preserved**
+
+<a id="graph-keyboard"></a>**Keyboard and screen readers:**
+
+Press Tab until the graph has focus (it gets an outline), then:
+
+| Key | Action |
+|-----|--------|
+| Arrow keys | Pan |
+| + / - | Zoom in / out |
+| N / Shift+N | Select the next / previous node and bring it into view |
+| Enter | Expand the selected node (as a double-click) |
+| Ctrl+Enter (Cmd+Enter on macOS) | Open the selected node in the describe panel |
+| Escape | Clear the selection |
+
+Screen readers announce the graph as "Graph of N nodes and M edges", read the label, kind and number of connections of the selected node, and announce the result of an expansion. The Table view shows the same triples as text and is usually easier to use with a screen reader. In **View settings**, focus moves into the panel when it opens, and Escape closes it and returns focus to the button.
+
+**Zooming out:**
+
+When you zoom out (for example with **Zoom to fit** on a large graph), node labels and edges are drawn larger so names stay readable and edges can be followed. Numbers in scientific notation, as many endpoints return them (`5.2E-1`), are shown as plain numbers (`0.52`); the tooltip shows the value as returned.
 
 **Performance:**
 
