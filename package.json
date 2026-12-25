@@ -55,11 +55,11 @@
   },
   "dependencies": {
     "@fortawesome/fontawesome-free": "^7.1.0",
-    "@matdata/yasgui-chart-plugin": "^1.2.0",
-    "@matdata/yasgui-explain-plugin": "^1.1.0",
-    "@matdata/yasgui-geo-plugin": "^1.4.0",
-    "@matdata/yasgui-graph-plugin": "^1.8.0",
-    "@matdata/yasgui-table-plugin": "^1.8.0"
+    "@matdata/yasgui-chart-plugin": "^1.2.1",
+    "@matdata/yasgui-explain-plugin": "^1.1.1",
+    "@matdata/yasgui-geo-plugin": "^1.5.0",
+    "@matdata/yasgui-graph-plugin": "^1.9.0",
+    "@matdata/yasgui-table-plugin": "^1.9.0"
   },
   "devDependencies": {
     "@changesets/cli": "^2.29.7",
