@@ -20,6 +20,7 @@ import "./share-link-browser.js";
 import "./web-workspace-browser.js";
 import "./rdf-download-browser.js";
 import "./endpoint-picker-browser.js";
+import "./keyboard-focus-browser.js";
 import "./no-rows-browser.js";
 import "./configured-credentials-browser.js";
 

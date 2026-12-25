@@ -220,7 +220,9 @@ export default class Combobox {
     if (option?.star) this.button.appendChild(el("span", "yasgui-combo__sub", "recommended"));
     const chevron = el("span", "yasgui-combo__chevron");
     chevron.innerHTML = icon("chevronDown", 14);
-    this.button.appendChild(chevron);
+    this.button.appendChild(chevron); // The name holds the field name and the visible value, as voice control users say what they see
+    const shown = option?.label || this.value;
+    this.button.setAttribute("aria-label", shown ? `${this.config.ariaLabel}: ${shown}` : this.config.ariaLabel);
   }
 
   private renderList() {

@@ -65,7 +65,10 @@ export default class SidePanel {
       className: "yasgui-sidePanel__railButton yasgui-sidePanel__expand",
       title: `Open side panel (${modKeyLabel()}+B)`,
     });
-    expand.addEventListener("click", () => this.show());
+    expand.addEventListener("click", () => {
+      this.show();
+      this.keepFocusInPanel();
+    });
     this.railEl.appendChild(expand);
     const railDivider = document.createElement("div");
     addClass(railDivider, "yasgui-sidePanel__railDivider");
@@ -189,7 +192,10 @@ export default class SidePanel {
 
     const railButton = iconButton(iconName, label, { className: "yasgui-sidePanel__railButton" });
     railButton.dataset.view = view;
-    railButton.addEventListener("click", () => this.show(view));
+    railButton.addEventListener("click", () => {
+      this.show(view);
+      this.keepFocusInPanel();
+    });
     this.railEl.insertBefore(railButton, next ? next.railButton : null);
 
     const container = document.createElement("div");
@@ -281,6 +287,17 @@ export default class SidePanel {
     this.state.open = true;
     this.state.collapsed = false;
     this.apply();
+  }
+
+  /**
+   * After a rail button opened the panel: the rail is hidden now, so when the focus was on it (or a view did not
+   * move it, as the AI view does), it goes to the tab of the view that is shown
+   */
+  private keepFocusInPanel() {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== document.body && active.getClientRects().length > 0) return;
+    const entry = this.views.get(this.effectiveView() as SidePanelView);
+    (entry?.tabButton.getClientRects().length ? entry.tabButton : entry?.container)?.focus();
   }
 
   public close() {

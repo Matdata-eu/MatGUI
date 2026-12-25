@@ -1159,6 +1159,7 @@ Manage multiple queries simultaneously with tabs.
 - **Duplicate**: Right-click and select "Duplicate"
 - **Close**: Hover the tab and click its "×", or use the context menu
 - **Reorder**: Drag and drop tabs to rearrange
+- **Keyboard**: with the focus on a tab, the arrow keys move between tabs and `Delete` closes it. The context menu key (or `Shift+F10`) opens the tab's context menu with the focus on its first entry; the arrow keys, `Home` and `End` move, `Enter` chooses and `Esc` closes it and returns to the tab
 
 ### Settings Modal
 

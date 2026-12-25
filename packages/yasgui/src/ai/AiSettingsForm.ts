@@ -277,6 +277,12 @@ export default class AiSettingsForm {
       makeDefault: noDefault || !siteServices(config).length,
     };
     this.render();
+    this.focusForm();
+  }
+
+  /** The form replaced the list the focus was in: start on its Name field */
+  private focusForm() {
+    this.container.querySelector<HTMLElement>(".yasgui-aiSettings__form input.yasgui-aiSettings__input")?.focus();
   }
 
   private edit(service: AiServiceSettings) {
@@ -289,6 +295,7 @@ export default class AiSettingsForm {
       makeDefault: this.defaultId() === service.id,
     };
     this.render();
+    this.focusForm();
   }
 
   private async removeService(service: AiServiceSettings) {

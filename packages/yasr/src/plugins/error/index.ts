@@ -64,7 +64,8 @@ export default class Error implements Plugin<never> {
     const guidanceEl = document.createElement("div");
     guidanceEl.className = "statusGuidance";
 
-    const title = document.createElement("h4");
+    // h3: the page heading of a tab is an h2
+    const title = document.createElement("h3");
     const suggestions = document.createElement("ul");
 
     switch (status) {
@@ -249,6 +250,8 @@ export default class Error implements Plugin<never> {
   async draw() {
     const el = document.createElement("div");
     el.className = "errorResult";
+    // Announced while the focus stays in the editor
+    el.setAttribute("role", "alert");
     this.yasr.resultsEl.appendChild(el);
 
     const error = this.yasr.results?.getError();

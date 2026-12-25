@@ -511,6 +511,13 @@
     width: 16px;
     height: 16px;
     margin: 0;
+
+    // At least 24x24 for a finger (WCAG 2.5.8)
+    @media (pointer: coarse), (max-width: 768px) {
+      width: 24px;
+      height: 24px;
+    }
+
     accent-color: var(--yasgui-ai-accent);
     cursor: pointer;
   }

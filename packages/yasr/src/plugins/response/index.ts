@@ -93,6 +93,8 @@ export default class Response implements Plugin<PluginConfig> {
       highlightSpecialChars(),
       bracketMatching(),
       EditorView.lineWrapping,
+      // A name, and a tab stop so the keyboard can scroll the read-only response
+      EditorView.contentAttributes.of({ "aria-label": "Response", "aria-readonly": "true", tabindex: "0" }),
       // Emit stable `tok-*` classes so the theme SCSS controls colors (light & dark)
       syntaxHighlighting(classHighlighter),
       EditorView.editorAttributes.of({ class: `CodeMirror cm-s-${isDarkTheme ? "yasgui-dark" : "default"}` }),
