@@ -6,6 +6,7 @@ import "./endpointSelect.scss";
 import parse from "autosuggest-highlight/parse";
 import DOMPurify from "dompurify";
 import { icon } from "./icons";
+import { KnownEndpoint, resolveTypedEndpoint } from "./endpointInput";
 
 //Export this here instead of from our custom-types folder of autocomplete-js
 //as this interface is exported via the Matgui config. The custom typings are
@@ -78,6 +79,7 @@ export class EndpointSelect extends EventEmitter {
   private labelEl!: HTMLSpanElement;
   private dropdownEl!: HTMLDivElement;
   private quickSwitchEl!: HTMLDivElement;
+  private hintEl!: HTMLDivElement;
   private quickSwitchItems: QuickSwitchItem[] = [];
   private endpointLabels: { [endpoint: string]: string } = {};
   private handleDocumentMouseDown!: (event: MouseEvent) => void;
@@ -153,6 +155,13 @@ export class EndpointSelect extends EventEmitter {
     // Dropdown: quick switch group, the endpoint catalogue and history, and a link to manage endpoints
     this.dropdownEl = document.createElement("div");
     addClass(this.dropdownEl, "endpointDropdown");
+    // Why the typed text was not accepted as an endpoint
+    this.hintEl = document.createElement("div");
+    addClass(this.hintEl, "endpointDropdown__hint");
+    this.hintEl.id = `endpointHint_${Math.random().toString(36).substring(2, 10)}`;
+    this.hintEl.setAttribute("role", "alert");
+    this.hintEl.hidden = true;
+    this.dropdownEl.appendChild(this.hintEl);
     this.quickSwitchEl = document.createElement("div");
     addClass(this.quickSwitchEl, "endpointQuickSwitch");
     this.quickSwitchEl.setAttribute("role", "group");
@@ -179,7 +188,10 @@ export class EndpointSelect extends EventEmitter {
     autocompleteWrapper.appendChild(this.dropdownEl);
 
     this.inputField.addEventListener("focus", () => this.openDropdown());
-    this.inputField.addEventListener("input", () => this.openDropdown());
+    this.inputField.addEventListener("input", () => {
+      this.clearHint();
+      this.openDropdown();
+    });
     autocompleteWrapper.addEventListener("focusout", (event) => {
       const next = event.relatedTarget as Node | null;
       if (!next || !autocompleteWrapper.contains(next)) this.closeDropdown();
@@ -290,7 +302,11 @@ export class EndpointSelect extends EventEmitter {
         if (container) {
           const noResults = document.createElement("div");
           addClass(noResults, "noResults");
-          noResults.innerText = "Press Enter to use this endpoint";
+          const typed = resolveTypedEndpoint(this.inputField.value, this.getKnownEndpoints());
+          noResults.innerText =
+            typed.kind === "endpoint"
+              ? `Press Enter to use ${typed.endpoint}`
+              : "No endpoint matches. Type the URL of an endpoint, such as https://example.org/sparql";
           container.appendChild(noResults);
         }
       },
@@ -300,49 +316,26 @@ export class EndpointSelect extends EventEmitter {
       const target = <HTMLInputElement>event.target;
       // Enter
       if (event.keyCode === 13) {
-        this.closeDropdown();
         if (this.value === target.value) {
           //we have typed exactly the same value the one from the suggestion list
           //So, just close the suggestion list
+          this.closeDropdown();
           this.clearListSuggestionList();
           this.inputField.blur();
           return;
         }
-        if (!target.value || !target.value.trim()) {
+        if (this.commitTypedValue(true)) {
+          this.closeDropdown();
           this.clearListSuggestionList();
           this.inputField.blur();
-          return;
         }
-        if (
-          this.options.getData().find((i) => i.endpoint === this.inputField.value) ||
-          this.history.find((item) => item.endpoint === this.inputField.value)
-        ) {
-          //the value you typed is already in our catalogue or in our history
-          this.value = target.value;
-          this.clearListSuggestionList();
-          this.emit(
-            "select",
-            this.value,
-            this.history.map((h) => h.endpoint),
-          );
-          this.inputField.blur();
-          return;
-        }
-        this.value = target.value;
-        this.history.push({ endpoint: target.value, type: "history" });
-        this.emit(
-          "select",
-          this.value,
-          this.history.map((value) => value.endpoint),
-        );
-        this.clearListSuggestionList();
-        this.inputField.blur();
       }
       // Blur and set value on enter
       if (event.keyCode === 27) {
         this.closeDropdown();
         this.inputField.blur();
         this.inputField.value = this.value;
+        this.clearHint();
         this.clearListSuggestionList();
       }
 
@@ -359,10 +352,11 @@ export class EndpointSelect extends EventEmitter {
     });
     this.inputField.addEventListener("blur", (event) => {
       const target = <HTMLInputElement>event.target;
-      // Tabbing blur event
-      if (target.className === this.inputField.className && event.relatedTarget) {
+      // Tabbing blur event: use what was typed, as a click elsewhere does
+      const next = event.relatedTarget as Node | null;
+      if (target.className === this.inputField.className && next && !this.wrapperEl.contains(next)) {
         this.clearListSuggestionList();
-        this.inputField.value = this.value;
+        this.commitTypedValue(false);
       }
     });
     // Improvised clickAway handler, Blur will fire before select or click events, causing interactive suggestion to no longer work
@@ -377,12 +371,87 @@ export class EndpointSelect extends EventEmitter {
           return;
         if (this.wrapperEl.contains(target)) return;
         this.clearListSuggestionList();
-        this.inputField.value = this.value;
+        // Clicking elsewhere (the Run button, the editor) uses the typed endpoint, as Enter does
+        this.commitTypedValue(false);
         this.closeDropdown();
       }
     };
     document.addEventListener("mousedown", this.handleDocumentMouseDown);
     this.updateLabel();
+  }
+
+  /** Endpoints of the history, the catalogue and the quick switch, with the text they can be found by */
+  private getKnownEndpoints(): KnownEndpoint[] {
+    const known: KnownEndpoint[] = this.history.map((item) => ({ endpoint: item.endpoint }));
+    for (const item of this.options.getData()) {
+      if (!item.endpoint) continue;
+      known.push({
+        endpoint: item.endpoint,
+        text: Object.values(pick(item, ["endpoint", ...this.options.keys])).join(" "),
+      });
+    }
+    for (const item of this.quickSwitchItems) known.push({ endpoint: item.endpoint, text: item.label });
+    return known;
+  }
+
+  /**
+   * Use the text in the field as the endpoint. An empty field keeps the current endpoint; text that is not an
+   * endpoint is refused: with a hint when it came from the keyboard (returns false), otherwise the field goes
+   * back to the current endpoint.
+   */
+  private commitTypedValue(fromKeyboard: boolean): boolean {
+    const typed = this.inputField.value;
+    if (typed === this.value) {
+      this.clearHint();
+      return true;
+    }
+    const result = resolveTypedEndpoint(typed, this.getKnownEndpoints());
+    if (result.kind === "invalid") {
+      if (fromKeyboard) {
+        this.showHint(result.message);
+        return false;
+      }
+      this.inputField.value = this.value;
+      this.clearHint();
+      return true;
+    }
+    this.clearHint();
+    if (result.kind === "empty") {
+      this.inputField.value = this.value;
+      return true;
+    }
+    const endpoint = result.endpoint;
+    this.value = endpoint;
+    this.inputField.value = endpoint;
+    const inCatalogue = this.options.getData().some((item) => item.endpoint === endpoint);
+    const inHistory = this.history.some((item) => item.endpoint === endpoint);
+    const inQuickSwitch = this.quickSwitchItems.some((item) => item.endpoint === endpoint);
+    if (!inCatalogue && !inHistory && !inQuickSwitch) this.history.push({ endpoint, type: "history" });
+    this.updateLabel();
+    this.emit(
+      "select",
+      endpoint,
+      this.history.map((item) => item.endpoint),
+    );
+    return true;
+  }
+
+  private showHint(message: string) {
+    this.hintEl.textContent = message;
+    this.hintEl.hidden = false;
+    addClass(this.wrapperEl, "invalid");
+    this.inputField.setAttribute("aria-invalid", "true");
+    this.inputField.setAttribute("aria-describedby", this.hintEl.id);
+    if (!this.isOpen()) this.openDropdown();
+  }
+
+  private clearHint() {
+    if (this.hintEl.hidden) return;
+    this.hintEl.hidden = true;
+    this.hintEl.textContent = "";
+    this.wrapperEl.classList.remove("invalid");
+    this.inputField.removeAttribute("aria-invalid");
+    this.inputField.removeAttribute("aria-describedby");
   }
 
   private isOpen() {
@@ -486,6 +555,7 @@ export class EndpointSelect extends EventEmitter {
 
   public setEndpoint(endpoint: string, endpointHistory?: string[]) {
     this.value = endpoint;
+    this.clearHint();
     if (endpointHistory) {
       this.history = endpointHistory.map((endpoint) => {
         return { endpoint, type: "history" };

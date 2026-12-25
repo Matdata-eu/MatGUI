@@ -20,6 +20,7 @@ import "./share-link-browser.js";
 import "./web-workspace-browser.js";
 import "./rdf-download-browser.js";
 import "./no-rows-browser.js";
+import "./configured-credentials-browser.js";
 
 declare var window: Window & {
   Yasqe: typeof Yasqe;

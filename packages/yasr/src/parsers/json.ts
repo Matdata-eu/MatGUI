@@ -1,22 +1,22 @@
 import Parser from "./";
-export default function (queryResponse: any, postProcessBinding: Parser.PostProcessBinding): Parser.SparqlResults {
-  if (typeof queryResponse == "string") {
-    const json = JSON.parse(queryResponse);
-    if (postProcessBinding && json.results) {
-      for (const binding in json.results.bindings) {
-        json.results.bindings[binding] = postProcessBinding(json.results.bindings[binding]);
-      }
+import { flattenTripleTerms } from "./tripleTerm";
+
+function prepare(json: any, postProcessBinding: Parser.PostProcessBinding): Parser.SparqlResults {
+  if (!json || typeof json !== "object" || Array.isArray(json)) throw new Error("Could not parse json");
+  // an ASK-query only returns a "boolean" field so we should check if are undefined here
+  if (json.results && Array.isArray(json.results.bindings)) {
+    for (const binding in json.results.bindings) {
+      const flat = flattenTripleTerms(json.results.bindings[binding]);
+      json.results.bindings[binding] = postProcessBinding ? postProcessBinding(flat) : flat;
     }
-    return json;
   }
+  return json;
+}
+
+export default function (queryResponse: any, postProcessBinding: Parser.PostProcessBinding): Parser.SparqlResults {
+  if (typeof queryResponse == "string") return prepare(JSON.parse(queryResponse), postProcessBinding);
   if (typeof queryResponse == "object" && queryResponse.constructor === {}.constructor) {
-    // an ASK-query only returns a "boolean" field so we should check if are undefined here
-    if (postProcessBinding && queryResponse.results) {
-      for (const binding in queryResponse.results.bindings) {
-        queryResponse.results.bindings[binding] = postProcessBinding(queryResponse.results.bindings[binding]);
-      }
-    }
-    return queryResponse;
+    return prepare(queryResponse, postProcessBinding);
   }
   throw new Error("Could not parse json");
 }
