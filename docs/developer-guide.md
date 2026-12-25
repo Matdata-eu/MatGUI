@@ -407,6 +407,7 @@ Basic integration in a static HTML page:
 <!DOCTYPE html>
 <html>
 <head>
+  <meta charset="utf-8" />
   <link rel="stylesheet" href="https://unpkg.com/@matdata/yasgui/build/yasgui.min.css" />
 </head>
 <body>
@@ -4103,6 +4104,7 @@ The release ships a minified IIFE bundle. Include Leaflet first, then the bundle
 <!doctype html>
 <html>
 <head>
+  <meta charset="utf-8" />
   <!-- Leaflet -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
