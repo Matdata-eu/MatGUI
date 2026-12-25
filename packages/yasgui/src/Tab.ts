@@ -13,7 +13,7 @@ import {
   buildSubjectOfQuery,
   buildObjectOfQuery,
 } from "@matdata/yasr";
-import { mapValues, eq, mergeWith, words, deburr, invert } from "lodash-es";
+import { uniq, eq, mergeWith, words, deburr, invert } from "lodash-es";
 import * as shareLink from "./linkUtils";
 import EndpointSelect from "./endpointSelect";
 import "./tab.scss";
@@ -172,6 +172,9 @@ export class Tab extends EventEmitter {
   private getDefaultSaveModalValues(): { workspaceId?: string; folderPath?: string; filename?: string; name?: string } {
     const meta = this.getManagedQueryMetadata();
     if (!meta) return { name: this.name() };
+    if (meta.backendType === "sparql") {
+      return { workspaceId: meta.workspaceId, folderPath: meta.folderPath, name: this.name() };
+    }
     if (meta.backendType !== "git") return { workspaceId: meta.workspaceId };
     const path = (meta.queryRef as any)?.path as string | undefined;
     if (!path) return { workspaceId: meta.workspaceId };
@@ -325,9 +328,23 @@ export class Tab extends EventEmitter {
 
   public async saveAsManagedQuery(): Promise<void> {
     if (getWritableWorkspaces(this.yasgui.persistentConfig.getWorkspaces()).length === 0) {
-      void showAlert("There is no workspace to save to. Read-only workspaces cannot be saved to.", {
-        host: this.yasgui.rootEl,
-      });
+      const choice = await showChoice(
+        "This tab is already kept in this browser, so you can close MatGUI and find it here again. " +
+          "To save it as a named query, add a workspace you can write to (a Git repository or a SPARQL store); " +
+          "read-only workspaces, such as the demo queries, can't be saved to. You can also save the query as a .rq file.",
+        [
+          { label: "Cancel", value: "cancel" },
+          { label: "Save as .rq file", value: "file" },
+          { label: "Add workspace", value: "workspace", kind: "primary" },
+        ],
+        "cancel",
+        { host: this.yasgui.rootEl, title: "No workspace to save to" },
+      );
+      if (choice === "file") {
+        await this.downloadAsRqFile().catch((error) => console.error("Failed to download the query", error));
+      } else if (choice === "workspace") {
+        this.settingsModal?.open("workspaces");
+      }
       return;
     }
 
@@ -527,6 +544,9 @@ export class Tab extends EventEmitter {
       }
     }
 
+    // The function keys below work without modifiers only: Shift+F10 is the keyboard key for a context menu
+    if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+
     // F8 - Toggle the endpoint describe panel
     if (event.key === "F8" && this.yasgui.endpointDescribe) {
       event.preventDefault();
@@ -575,6 +595,15 @@ export class Tab extends EventEmitter {
         this.yasqe?.toggleFullscreen();
       }
     }
+  };
+
+  private isFullscreen = false;
+  /** Emit `fullscreen-enter` / `fullscreen-leave` on Yasgui when the editor or the results go (out of) fullscreen */
+  private updateFullscreenState = () => {
+    const fullscreen = !!(this.yasqe?.getIsFullscreen() || this.yasr?.getIsFullscreen());
+    if (fullscreen === this.isFullscreen) return;
+    this.isFullscreen = fullscreen;
+    this.yasgui.hasFullscreen(fullscreen);
   };
 
   private attachKeyboardListeners() {
@@ -638,18 +667,22 @@ export class Tab extends EventEmitter {
     this.emit("close", this);
     this.yasgui.tabElements.get(this.persistentJson.id).delete();
     delete this.yasgui._tabs[this.persistentJson.id];
+    // Never leave an empty page: closing the last tab opens a new empty query, whose tab menu can undo the close
+    if (this.yasgui.persistentConfig.getTabs().length === 0) this.yasgui.addTab(true);
   }
 
-  public getQuery() {
-    if (!this.yasqe) {
-      throw new Error("Cannot get value from uninitialized editor");
-    }
-    return this.yasqe?.getValue();
+  /** The query of the tab. A tab that was never shown has no editor yet: its stored query is returned. */
+  public getQuery(): string {
+    if (!this.yasqe) return this.persistentJson.yasqe.value;
+    return this.yasqe.getValue();
   }
 
+  /** Set the query of the tab. A tab that was never shown stores it, and its editor starts with it. */
   public setQuery(query: string) {
     if (!this.yasqe) {
-      throw new Error("Cannot set value for uninitialized editor");
+      this.persistentJson.yasqe.value = query;
+      this.emit("change", this, this.persistentJson);
+      return this;
     }
     this.yasqe.setValue(query);
     // A query opened from a workspace, the history, etc. starts with its prefixes folded, like on load
@@ -721,6 +754,9 @@ export class Tab extends EventEmitter {
     const path = (meta.queryRef as any)?.path as string | undefined;
     if ((meta.backendType === "git" || meta.backendType === "http") && path && !/^[a-z][a-z0-9+.-]*:/i.test(path)) {
       crumbs.push(...path.split("/").slice(0, -1).filter(Boolean));
+    }
+    if (meta.backendType === "sparql" && meta.folderPath) {
+      crumbs.push(...meta.folderPath.split("/").filter(Boolean));
     }
     return crumbs;
   }
@@ -1109,10 +1145,12 @@ export class Tab extends EventEmitter {
     }
   }
 
+  /** The editor of the tab; undefined until the tab is shown for the first time (see getQuery/setQuery) */
   public getYasqe() {
     return this.yasqe;
   }
 
+  /** The results view of the tab; undefined until the tab is shown for the first time */
   public getYasr() {
     return this.yasr;
   }
@@ -1372,6 +1410,8 @@ export class Tab extends EventEmitter {
     return this.persistentJson.name;
   }
   public async query(): Promise<any> {
+    // A tab that was never shown gets its editor and results view first, so it can run in the background
+    if (!this.yasqe) this.draw();
     if (!this.yasqe) return Promise.reject(new Error("No yasqe editor initialized"));
 
     // Check and refresh OAuth 2.0 token if needed
@@ -1692,6 +1732,7 @@ export class Tab extends EventEmitter {
     this.yasqe.on("downloadRqFile", () => {
       void this.downloadAsRqFile();
     });
+    this.yasqe.on("fullscreenChange", this.updateFullscreenState);
 
     // Show/hide save button based on workspace configuration
     this.updateSaveButtonVisibility();
@@ -2067,7 +2108,22 @@ export class Tab extends EventEmitter {
   private initYasr() {
     if (!this.yasrWrapperEl) throw new Error("Wrapper for yasr does not exist");
 
+    // Start from the yasr configuration given to Yasgui (already merged with Yasr.defaults), so options such as
+    // `plugins`, `pluginOrder`, `getDownloadFileName` and `errorRenderers` of the embedder are kept.
+    const embedderConf: Partial<YasrConfig> = this.yasgui.config.yasr || {};
+    const persistedPluginsConfig = this.persistentJson.yasr.settings.pluginsConfig || {};
+    const plugins: YasrConfig["plugins"] = {};
+    for (const [name, conf] of Object.entries(embedderConf.plugins || {})) {
+      // A falsy value (`Geo: false`) switches the plugin off; keep it as it is
+      plugins[name] = conf
+        ? { ...conf, dynamicConfig: persistedPluginsConfig[name] ?? conf.dynamicConfig }
+        : (conf as unknown as YasrConfig["plugins"][string]);
+    }
+    for (const [name, dynamicConfig] of Object.entries(persistedPluginsConfig)) {
+      if (!(name in plugins)) plugins[name] = { dynamicConfig };
+    }
     const yasrConf: Partial<YasrConfig> = {
+      ...embedderConf,
       persistenceId: null, //Matgui handles persistent storing
       prefixes: (yasr) => {
         // Prefixes defined in YASR's config
@@ -2089,14 +2145,14 @@ export class Tab extends EventEmitter {
           );
         }
       },
-      plugins: mapValues(this.persistentJson.yasr.settings.pluginsConfig, (conf) => ({
-        dynamicConfig: conf,
-      })),
+      plugins,
+      // Entries of the embedder's order come first; merging it over the default order can repeat a plugin
+      pluginOrder: uniq(embedderConf.pluginOrder || Yasr.defaults.pluginOrder || []),
       errorRenderers: [
         // Use custom error renderer
         getCorsErrorRenderer(this),
-        // Add default renderers to the end, to give our custom ones priority.
-        ...(Yasr.defaults.errorRenderers || []),
+        // The embedder's renderers (Yasr.defaults ones included), to give our custom ones priority.
+        ...(embedderConf.errorRenderers || Yasr.defaults.errorRenderers || []),
       ],
       executeQuery: async (query: string, options?: YasrPluginQueryOptions) => {
         if (!this.yasqe) throw new Error("No YASQE instance available");
@@ -2111,7 +2167,7 @@ export class Tab extends EventEmitter {
         return response;
       },
     };
-    // Allow getDownloadFilName to be overwritten by the global config
+    // Allow getDownloadFileName to be overwritten by the global config
     if (yasrConf.getDownloadFileName === undefined) {
       yasrConf.getDownloadFileName = () => words(deburr(this.getName())).join("-");
     }
@@ -2146,6 +2202,7 @@ export class Tab extends EventEmitter {
     this.yasr = new Yasr(this.yasrWrapperEl, yasrConf, this.persistentJson.yasr.response);
     // Expose the tab reference so plugins (e.g. table plugin) can reach yasqe
     (this.yasr as any).tab = this;
+    this.yasr.on("fullscreenChange", this.updateFullscreenState);
 
     //populate our own persistent config
     this.persistentJson.yasr.settings = this.yasr.getPersistentConfig();
@@ -2166,24 +2223,53 @@ export class Tab extends EventEmitter {
     addClass(chip, "verticalResizeChip");
     this.verticalResizerEl.appendChild(chip);
     this.verticalResizerEl.title = "Drag to resize, double-click to reset";
-    this.verticalResizerEl.addEventListener("mousedown", this.initVerticalDrag, false);
+    // A focusable splitter: drag it with a mouse, pen or finger, or move it with the arrow keys
+    this.verticalResizerEl.setAttribute("role", "separator");
+    this.verticalResizerEl.setAttribute("aria-orientation", "vertical");
+    this.verticalResizerEl.setAttribute("aria-label", "Resize the editor and the results (arrow keys)");
+    this.verticalResizerEl.tabIndex = 0;
+    this.verticalResizerEl.addEventListener("pointerdown", this.initVerticalDrag, false);
+    this.verticalResizerEl.addEventListener("keydown", this.handleVerticalResizerKeydown);
     this.verticalResizerEl.addEventListener("dblclick", this.resetVerticalSplit, false);
     this.rootEl.appendChild(this.verticalResizerEl);
   }
 
   // Pointer position and editor width when the drag started, so the split follows the pointer exactly
   private verticalDragStart?: { x: number; width: number };
-  private initVerticalDrag = (event: MouseEvent) => {
+  private initVerticalDrag = (event: PointerEvent) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     // Don't select text while dragging
     event.preventDefault();
     if (this.verticalResizerEl) addClass(this.verticalResizerEl, "resizing");
     if (this.editorWrapperEl)
       this.verticalDragStart = { x: event.clientX, width: this.editorWrapperEl.getBoundingClientRect().width };
-    document.documentElement.addEventListener("mousemove", this.doVerticalDrag, false);
-    document.documentElement.addEventListener("mouseup", this.stopVerticalDrag, false);
+    document.documentElement.addEventListener("pointermove", this.doVerticalDrag, false);
+    document.documentElement.addEventListener("pointerup", this.stopVerticalDrag, false);
+    document.documentElement.addEventListener("pointercancel", this.stopVerticalDrag, false);
   };
 
-  private calculateVerticalDragOffset(event: MouseEvent): number {
+  /** Arrow left/right move the split (Shift: in larger steps) */
+  private handleVerticalResizerKeydown = (event: KeyboardEvent) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (!this.editorWrapperEl) return;
+    event.preventDefault();
+    const step = (event.shiftKey ? 100 : 20) * (event.key === "ArrowLeft" ? -1 : 1);
+    this.setEditorWidth(this.editorWrapperEl.getBoundingClientRect().width + step);
+    this.stopVerticalDrag();
+  };
+
+  private setEditorWidth(width: number) {
+    if (!this.editorWrapperEl || !this.rootEl) return;
+    const totalWidth = this.rootEl.offsetWidth;
+    // Ensure minimum widths (at least 200px for each panel)
+    const minWidth = 200;
+    const maxWidth = totalWidth - minWidth - 10; // 10px for resizer
+    const newWidth = Math.max(minWidth, Math.min(maxWidth, width));
+    this.editorWrapperEl.style.width = newWidth + "px";
+    this.editorWrapperEl.style.flex = "0 0 " + newWidth + "px";
+  }
+
+  private calculateVerticalDragOffset(event: PointerEvent): number {
     if (!this.rootEl) return 0;
 
     let parentOffset = 0;
@@ -2201,28 +2287,21 @@ export class Tab extends EventEmitter {
     return event.clientX - parentOffset - this.rootEl.offsetLeft + scrollOffset;
   }
 
-  private doVerticalDrag = (event: MouseEvent) => {
+  private doVerticalDrag = (event: PointerEvent) => {
     if (!this.editorWrapperEl || !this.rootEl) return;
 
     const offset = this.verticalDragStart
       ? this.verticalDragStart.width + event.clientX - this.verticalDragStart.x
       : this.calculateVerticalDragOffset(event);
-    const totalWidth = this.rootEl.offsetWidth;
-
-    // Ensure minimum widths (at least 200px for each panel)
-    const minWidth = 200;
-    const maxWidth = totalWidth - minWidth - 10; // 10px for resizer
-
-    const newWidth = Math.max(minWidth, Math.min(maxWidth, offset));
-    this.editorWrapperEl.style.width = newWidth + "px";
-    this.editorWrapperEl.style.flex = "0 0 " + newWidth + "px";
+    this.setEditorWidth(offset);
   };
 
   private stopVerticalDrag = () => {
     if (this.verticalResizerEl) removeClass(this.verticalResizerEl, "resizing");
     this.verticalDragStart = undefined;
-    document.documentElement.removeEventListener("mousemove", this.doVerticalDrag, false);
-    document.documentElement.removeEventListener("mouseup", this.stopVerticalDrag, false);
+    document.documentElement.removeEventListener("pointermove", this.doVerticalDrag, false);
+    document.documentElement.removeEventListener("pointerup", this.stopVerticalDrag, false);
+    document.documentElement.removeEventListener("pointercancel", this.stopVerticalDrag, false);
 
     // Refresh editors after resizing
     if (this.yasqe) {
@@ -2254,11 +2333,13 @@ export class Tab extends EventEmitter {
   destroy() {
     // Clean up vertical resizer event listeners
     if (this.verticalResizerEl) {
-      this.verticalResizerEl.removeEventListener("mousedown", this.initVerticalDrag, false);
+      this.verticalResizerEl.removeEventListener("pointerdown", this.initVerticalDrag, false);
+      this.verticalResizerEl.removeEventListener("keydown", this.handleVerticalResizerKeydown);
       this.verticalResizerEl.removeEventListener("dblclick", this.resetVerticalSplit, false);
     }
-    document.documentElement.removeEventListener("mousemove", this.doVerticalDrag, false);
-    document.documentElement.removeEventListener("mouseup", this.stopVerticalDrag, false);
+    document.documentElement.removeEventListener("pointermove", this.doVerticalDrag, false);
+    document.documentElement.removeEventListener("pointerup", this.stopVerticalDrag, false);
+    document.documentElement.removeEventListener("pointercancel", this.stopVerticalDrag, false);
 
     this.removeAllListeners();
     this.insertMenu?.destroy();

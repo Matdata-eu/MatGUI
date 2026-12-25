@@ -103,4 +103,9 @@ export interface ManagedTabMetadata {
   queryRef: QueryRef;
   lastSavedVersionRef?: VersionRef;
   lastSavedTextHash?: string;
+  /**
+   * SPARQL workspaces: the folder path of the query ("Getting started" or "a/b"), for the breadcrumbs.
+   * Git and web workspaces don't need it: their query path holds the folders.
+   */
+  folderPath?: string;
 }

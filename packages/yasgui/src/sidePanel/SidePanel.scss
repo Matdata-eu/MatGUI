@@ -240,10 +240,17 @@
       width: 6px;
       cursor: col-resize;
       z-index: 2;
+      // Dragging with a finger moves the splitter, not the page
+      touch-action: none;
 
       &:hover {
         background: var(--yasgui-brand, #0563bb);
         opacity: 0.4;
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--yasgui-focus, #044a8c);
+        outline-offset: -2px;
       }
     }
 

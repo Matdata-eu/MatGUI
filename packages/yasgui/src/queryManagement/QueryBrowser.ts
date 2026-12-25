@@ -638,11 +638,11 @@ export default class QueryBrowser {
   /**
    * Open a saved query of a workspace in a new tab, or select the tab that already has it open
    */
-  public async openQuery(workspaceId: string, queryId: string, queryLabel?: string) {
+  public async openQuery(workspaceId: string, queryId: string, queryLabel?: string, folderPath?: string) {
     const workspace = this.getWorkspaces().find((w) => w.id === workspaceId);
     if (!workspace) throw new Error("Selected workspace no longer exists");
     const backend = getWorkspaceBackend(workspace, { persistentConfig: this.yasgui.persistentConfig });
-    await this.openManagedQueryInNewTab(backend, backend.type, queryId, queryLabel, workspaceId);
+    await this.openManagedQueryInNewTab(backend, backend.type, queryId, queryLabel, workspaceId, folderPath);
   }
 
   private async openManagedQueryInNewTab(
@@ -651,6 +651,7 @@ export default class QueryBrowser {
     queryId: string,
     queryLabel?: string,
     workspaceId: string = this.selectedWorkspaceId!,
+    folderPath?: string,
   ) {
     const alreadyOpenTabId = this.findOpenManagedTabId(workspaceId, backendType, queryId);
     if (alreadyOpenTabId) {
@@ -674,6 +675,8 @@ export default class QueryBrowser {
       queryRef: queryRefFromId(backendType, queryId),
       lastSavedVersionRef: this.versionRefFromVersionTag(backendType, read.versionTag),
       lastSavedTextHash: hashQueryText(read.queryText),
+      // SPARQL query IRIs don't hold the folder: keep it for the breadcrumbs
+      ...(backendType === "sparql" && folderPath ? { folderPath } : {}),
     };
     tab.setManagedQueryMetadata(managedMetadata);
   }
@@ -933,6 +936,15 @@ export default class QueryBrowser {
                 } catch {
                   // Best-effort: if refreshing metadata fails, the Query Browser still reflects the move.
                 }
+              }
+            }
+            if (backend.type === "sparql") {
+              // The query IRI stays the same: only the folder in the breadcrumbs changes
+              for (const tab of Object.values(this.yasgui._tabs)) {
+                const meta = tab.getManagedQueryMetadata();
+                if (!meta || meta.backendType !== "sparql" || meta.workspaceId !== this.selectedWorkspaceId) continue;
+                if ((meta.queryRef as { managedQueryIri?: string }).managedQueryIri !== entry.id) continue;
+                tab.setManagedQueryMetadata({ ...meta, folderPath: newFolderPath || undefined });
               }
             }
 
@@ -1223,7 +1235,7 @@ export default class QueryBrowser {
           return;
         }
 
-        await this.openManagedQueryInNewTab(backend, backend.type, entry.id, entry.label);
+        await this.openManagedQueryInNewTab(backend, backend.type, entry.id, entry.label, undefined, entry.parentId);
 
         this.closeAfterOpen();
       };
@@ -1368,7 +1380,14 @@ export default class QueryBrowser {
           this.addQueryRowActions(row, backend, entry);
 
           const activate = async () => {
-            await this.openManagedQueryInNewTab(backend, backend.type, entry.id, entry.label);
+            await this.openManagedQueryInNewTab(
+              backend,
+              backend.type,
+              entry.id,
+              entry.label,
+              undefined,
+              entry.parentId,
+            );
 
             this.closeAfterOpen();
           };

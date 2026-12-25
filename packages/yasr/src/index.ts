@@ -36,6 +36,9 @@ export interface Yasr {
   emit(event: "drawn", instance: Yasr, plugin: Plugin<any>): boolean;
   on(event: "toggle-help", listener: (instance: Yasr) => void): this;
   emit(event: "toggle-help", instance: Yasr): boolean;
+  /** The results went into or out of fullscreen */
+  on(event: "fullscreenChange", listener: (isFullscreen: boolean) => void): this;
+  emit(event: "fullscreenChange", isFullscreen: boolean): boolean;
   on(event: "describe", listener: (instance: Yasr, iri: string, direction: DescribeDirection) => void): this;
   emit(event: "describe", instance: Yasr, iri: string, direction: DescribeDirection): boolean;
 }
@@ -132,6 +135,7 @@ export class Yasr extends EventEmitter {
     this.rootEl.className = "yasr";
     parent.appendChild(this.rootEl);
     this.config = merge({}, Yasr.defaults, conf);
+    this.normalizePluginNames();
 
     //Do some post processing
     this.storage = new YStorage(Yasr.storageNamespace);
@@ -157,12 +161,47 @@ export class Yasr extends EventEmitter {
     const resp = data || this.getResponseFromStorage();
     if (resp) this.setResponse(resp);
   }
+  /**
+   * The registered name of a plugin, matched without regard to case ("table" is "Table"), so configurations
+   * written for older versions, where the plugin names were lowercase, keep working.
+   */
+  private canonicalPluginName(name: string): string {
+    if (!name || Yasr.plugins[name] || this.config.plugins[name]) return name;
+    const lower = name.toLowerCase();
+    const known = [...Object.keys(Yasr.plugins), ...Object.keys(this.config.plugins)];
+    return known.find((key) => key.toLowerCase() === lower) || name;
+  }
+
+  /** Rewrite plugin names in the configuration to their registered names (see [[canonicalPluginName]]) */
+  private normalizePluginNames() {
+    const registered = Object.keys(Yasr.plugins);
+    const canonical = (name: string) =>
+      Yasr.plugins[name] ? name : registered.find((key) => key.toLowerCase() === name.toLowerCase()) || name;
+    const plugins: Config["plugins"] = {};
+    // Exact names first, so that a differently cased entry of the embedder is merged over the default one
+    const entries = Object.entries(this.config.plugins || {}).sort(
+      ([a], [b]) => Number(canonical(a) !== a) - Number(canonical(b) !== b),
+    );
+    for (const [name, conf] of entries) {
+      const key = canonical(name);
+      const existing = plugins[key];
+      plugins[key] = conf && existing && typeof conf === "object" ? merge({}, existing, conf) : conf;
+    }
+    this.config.plugins = plugins;
+    this.config.pluginOrder = (this.config.pluginOrder || [])
+      .map(canonical)
+      .filter((name, i, all) => all.indexOf(name) === i);
+    if (this.config.defaultPlugin) this.config.defaultPlugin = canonical(this.config.defaultPlugin);
+  }
+
   private getConfigFromStorage() {
     const storageId = this.getStorageId(this.config.persistenceLabelConfig);
     if (storageId) {
       const persistentConfig: PersistentConfig | undefined = this.storage.get(storageId);
       if (persistentConfig) {
-        this.selectedPlugin = persistentConfig.selectedPlugin;
+        this.selectedPlugin = persistentConfig.selectedPlugin
+          ? this.canonicalPluginName(persistentConfig.selectedPlugin)
+          : undefined;
         for (const pluginName in persistentConfig.pluginsConfig) {
           const pConf = persistentConfig.pluginsConfig[pluginName];
           if (pConf && this.config.plugins[pluginName]) this.config.plugins[pluginName].dynamicConfig = pConf;
@@ -421,6 +460,7 @@ export class Yasr extends EventEmitter {
     return {};
   }
   public selectPlugin(plugin: string) {
+    plugin = this.canonicalPluginName(plugin);
     if (this.selectedPlugin === plugin) {
       // Don't re-render when selecting the same plugin. Also see #1893
       return;
@@ -696,6 +736,7 @@ export class Yasr extends EventEmitter {
       removeClass(this.rootEl, "fullscreen");
       if (this.fullscreenBtn) this.fullscreenBtn.title = "Toggle fullscreen (F10)";
     }
+    this.emit("fullscreenChange", this.isFullscreen);
   }
 
   public getIsFullscreen() {

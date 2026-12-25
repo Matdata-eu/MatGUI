@@ -142,6 +142,13 @@
       cursor: col-resize;
       position: relative;
       z-index: 10;
+      // Dragging with a finger moves the splitter, not the page
+      touch-action: none;
+
+      &:focus-visible {
+        outline: 2px solid var(--yasgui-focus, #044a8c);
+        outline-offset: -2px;
+      }
 
       &::before {
         content: "";
