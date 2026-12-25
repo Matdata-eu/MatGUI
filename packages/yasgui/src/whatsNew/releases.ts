@@ -25,6 +25,41 @@ const f = (text: string): ReleaseChange => ({ kind: "fixed", text });
 
 export const releases: Release[] = [
   {
+    version: "6.19.0",
+    date: "2026-12-25",
+    summary: "Everything our big user test found is fixed, and MatGUI works much better with the keyboard.",
+    changes: [
+      n("Editor: PREFIX declarations are folded when a query opens, and stay folded when you add a prefix"),
+      n('Editor: an unfinished or empty query gets a warning, e.g. "a closing } is missing"'),
+      n(
+        "Keyboard: the endpoint list, tab menu, dialogs, splitters and the table, map, graph and explain views can all be used without a mouse",
+      ),
+      n("Ctrl+K: Save query, Save as .rq file, New tab, Close tab and Reopen closed tab"),
+      n("Saving with only read-only workspaces offers Add workspace and Save as .rq file"),
+      i("Endpoint picker: clicking elsewhere uses the address you typed, and text that is not an address is refused"),
+      i("Your typed query is kept while you type, so it survives a reload"),
+      i("Format on run keeps your cursor in place and leaves queries it can't read as you wrote them"),
+      i(
+        "Results: clear messages for updates, empty answers and web pages; views that can't show a result are greyed out",
+      ),
+      i("Downloads: CSV opens with the right accents in Excel, and file names carry the date"),
+      i("Closing the last tab opens a new empty one"),
+      i("Phones: the endpoint list fits the screen and the results stay visible below the editor"),
+      i("Table, map, graph, chart and explain views come in new versions with many fixes"),
+      f("Tabs no longer get stuck after an ASK query that answers false"),
+      f("Stop keeps the previous result"),
+      f("Saving to a workspace no longer overwrites another query with the same name without asking"),
+      f("Saving to a SPARQL workspace with a default graph works"),
+      f("The query browser's right-click menu shows again"),
+      f("Autocomplete suggests variables after ( and {, and classes after rdf:type"),
+      f("Syntax error tooltips no longer pile up"),
+      f("RDF 1.2 triple terms are shown instead of giving an error"),
+      f("Map: old features no longer stay on the map after a reload"),
+      f("Table: sorting dates and text, rounding and the percent column are right"),
+      f("Copied PowerShell and wget commands work as they should"),
+    ],
+  },
+  {
     version: "6.18.0",
     date: "2026-12-15",
     summary: "Download graph results as Turtle, N-Triples, TriG, N-Quads, JSON-LD or RDF/XML.",
