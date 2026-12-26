@@ -86,6 +86,9 @@ export interface Tab {
   emit(event: "autocompletionClose", tab: Tab): boolean;
 }
 
+/** The least width the splitter leaves the editor and the results, in pixels */
+const MIN_SPLIT_WIDTH = 200;
+
 export class Tab extends EventEmitter {
   private persistentJson: PersistedJson;
   public yasgui: Yasgui;
@@ -109,6 +112,7 @@ export class Tab extends EventEmitter {
   private queryToggleButton?: HTMLButtonElement;
   private editorToolsEl?: HTMLDivElement;
   private verticalResizerEl?: HTMLDivElement;
+  private verticalResizerObserver?: ResizeObserver;
   private editorWrapperEl?: HTMLDivElement;
 
   constructor(yasgui: Yasgui, conf: PersistedJson) {
@@ -2253,7 +2257,28 @@ export class Tab extends EventEmitter {
     this.verticalResizerEl.addEventListener("keydown", this.handleVerticalResizerKeydown);
     this.verticalResizerEl.addEventListener("dblclick", this.resetVerticalSplit, false);
     this.rootEl.appendChild(this.verticalResizerEl);
+    this.updateVerticalResizerValue();
+    if (typeof ResizeObserver !== "undefined" && this.editorWrapperEl) {
+      // Not only the splitter changes the widths: so do the window, the side panel and showing a hidden tab
+      this.verticalResizerObserver = new ResizeObserver(this.updateVerticalResizerValue);
+      this.verticalResizerObserver.observe(this.rootEl);
+      this.verticalResizerObserver.observe(this.editorWrapperEl);
+    }
   }
+
+  /** The widest the editor can be, which leaves room for the results */
+  private maxEditorWidth() {
+    return (this.rootEl?.offsetWidth ?? 0) - MIN_SPLIT_WIDTH - 10; // 10px for resizer
+  }
+
+  /** Tell assistive technology where the splitter is: the width of the editor in pixels */
+  private updateVerticalResizerValue = () => {
+    if (!this.verticalResizerEl || !this.editorWrapperEl) return;
+    const width = Math.max(MIN_SPLIT_WIDTH, Math.round(this.editorWrapperEl.getBoundingClientRect().width));
+    this.verticalResizerEl.setAttribute("aria-valuemin", String(MIN_SPLIT_WIDTH));
+    this.verticalResizerEl.setAttribute("aria-valuemax", String(Math.max(width, this.maxEditorWidth())));
+    this.verticalResizerEl.setAttribute("aria-valuenow", String(width));
+  };
 
   // Pointer position and editor width when the drag started, so the split follows the pointer exactly
   private verticalDragStart?: { x: number; width: number };
@@ -2281,11 +2306,7 @@ export class Tab extends EventEmitter {
 
   private setEditorWidth(width: number) {
     if (!this.editorWrapperEl || !this.rootEl) return;
-    const totalWidth = this.rootEl.offsetWidth;
-    // Ensure minimum widths (at least 200px for each panel)
-    const minWidth = 200;
-    const maxWidth = totalWidth - minWidth - 10; // 10px for resizer
-    const newWidth = Math.max(minWidth, Math.min(maxWidth, width));
+    const newWidth = Math.max(MIN_SPLIT_WIDTH, Math.min(this.maxEditorWidth(), width));
     this.editorWrapperEl.style.width = newWidth + "px";
     this.editorWrapperEl.style.flex = "0 0 " + newWidth + "px";
   }
@@ -2353,6 +2374,7 @@ export class Tab extends EventEmitter {
 
   destroy() {
     // Clean up vertical resizer event listeners
+    this.verticalResizerObserver?.disconnect();
     if (this.verticalResizerEl) {
       this.verticalResizerEl.removeEventListener("pointerdown", this.initVerticalDrag, false);
       this.verticalResizerEl.removeEventListener("keydown", this.handleVerticalResizerKeydown);
