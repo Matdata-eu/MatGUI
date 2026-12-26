@@ -2,13 +2,15 @@ import type PersistentConfig from "../PersistentConfig";
 import type { WorkspaceConfig } from "./types";
 import { addClass } from "@matdata/yasgui-utils";
 import { validateWorkspaceConfig } from "./validateWorkspaceConfig";
-import { getWorkspaceBackend } from "./backends/getWorkspaceBackend";
+import { getWorkspaceBackend, resolveWorkspaceAuth } from "./backends/getWorkspaceBackend";
 import { asWorkspaceBackendError } from "./backends/errors";
 import { countManagedQueries } from "./countManagedQueries";
+import SparqlWorkspaceBackend from "./backends/SparqlWorkspaceBackend";
 import HttpWorkspaceBackend from "./backends/HttpWorkspaceBackend";
 import { isWorkspaceReadOnly } from "./readOnlyWorkspace";
 import { createWorkspaceLink } from "./workspaceLink";
 import { showCopyValue } from "../dialogs";
+import { openModalKeys } from "../focusUtils";
 
 export interface WorkspaceSettingsFormOptions {
   persistentConfig: PersistentConfig;
@@ -32,65 +34,13 @@ export class WorkspaceSettingsForm {
     this.options = options;
   }
 
+  /** The IRIs of the workspaces that are in an endpoint already */
   private async fetchExistingWorkspaces(endpoint: string): Promise<string[]> {
-    try {
-      const query = `
-PREFIX yasgui: <https://matdata.eu/ns/yasgui#>
-
-SELECT DISTINCT ?workspace WHERE {
-  ?workspace a yasgui:Workspace .
-}
-ORDER BY ?workspace`;
-
-      // Get authentication for this endpoint
-      const endpointConfig = this.options.persistentConfig.getEndpointConfig(endpoint);
-      const headers: Record<string, string> = {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/sparql-results+json",
-      };
-
-      // Add authentication headers if configured
-      if (endpointConfig?.authentication) {
-        const auth = endpointConfig.authentication;
-        if (auth.type === "basic") {
-          const credentials = btoa(`${auth.username}:${auth.password}`);
-          headers["Authorization"] = `Basic ${credentials}`;
-        } else if (auth.type === "bearer") {
-          headers["Authorization"] = `Bearer ${auth.token}`;
-        } else if (auth.type === "apiKey") {
-          headers[auth.headerName] = auth.apiKey;
-        } else if (auth.type === "oauth2" && auth.accessToken) {
-          headers["Authorization"] = `Bearer ${auth.accessToken}`;
-        }
-      }
-
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers,
-        body: new URLSearchParams({ query }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const data = await response.json();
-      const workspaces: string[] = [];
-
-      if (data.results?.bindings) {
-        for (const binding of data.results.bindings) {
-          const workspace = binding.workspace?.value;
-          if (workspace) {
-            workspaces.push(workspace);
-          }
-        }
-      }
-
-      return workspaces;
-    } catch (error) {
-      console.error("Failed to fetch existing workspaces:", error);
-      return [];
-    }
+    const backend = new SparqlWorkspaceBackend(
+      { id: "preview", label: "", type: "sparql", endpoint, workspaceIri: "" },
+      { getAuth: () => resolveWorkspaceAuth(this.options.persistentConfig, endpoint) },
+    );
+    return backend.listWorkspaceIris();
   }
 
   public render() {
@@ -192,6 +142,7 @@ ORDER BY ?workspace`;
       const editBtn = document.createElement("button");
       editBtn.type = "button";
       editBtn.textContent = "Edit";
+      editBtn.dataset.editWorkspace = workspace.id;
       addClass(editBtn, "secondaryButton");
       editBtn.onclick = () => {
         status.textContent = "";
@@ -310,6 +261,7 @@ ORDER BY ?workspace`;
     const addBtn = document.createElement("button");
     addBtn.type = "button";
     addBtn.textContent = "+ Add new workspace";
+    addBtn.dataset.addWorkspace = "";
     addClass(addBtn, "primaryButton");
     addBtn.onclick = () => this.openWorkspaceConfigModal({ mode: "add" });
 
@@ -328,20 +280,19 @@ ORDER BY ?workspace`;
 
     const modal = document.createElement("div");
     addClass(modal, "workspaceConfigModal");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "workspaceConfigModal-title");
+    modal.tabIndex = -1;
     modal.onclick = (e) => e.stopPropagation();
 
     const close = () => {
       mouseDownOnOverlay = false;
       overlay.remove();
-      document.removeEventListener("keydown", onKeyDown);
+      releaseKeys();
     };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      close();
-    };
-    document.addEventListener("keydown", onKeyDown);
+    // Escape closes this form only, not the settings behind it
+    const releaseKeys = openModalKeys({ dialog: modal, onEscape: close });
 
     // Track mousedown on overlay to distinguish from text selection that moves outside
     overlay.addEventListener("mousedown", (e) => {
@@ -362,11 +313,14 @@ ORDER BY ?workspace`;
     addClass(header, "modalHeader");
 
     const title = document.createElement("h2");
+    title.id = "workspaceConfigModal-title";
     title.textContent = input.mode === "add" ? "Add workspace" : "Edit workspace";
     header.appendChild(title);
 
     const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
     closeBtn.textContent = "×";
+    closeBtn.setAttribute("aria-label", "Close");
     addClass(closeBtn, "closeButton");
     closeBtn.onclick = () => close();
     header.appendChild(closeBtn);
@@ -627,6 +581,7 @@ ORDER BY ?workspace`;
         "Enter new workspace IRI (e.g., https://example.org/workspace/my-workspace)";
       workspaceIriCustomInput.style.display = "none";
       workspaceIriCustomInput.style.marginTop = "5px";
+      workspaceIriCustomInput.setAttribute("aria-label", "New workspace IRI");
       addClass(workspaceIriCustomInput, "settingsInput");
 
       if (existing && existing.type === "sparql") {
@@ -637,6 +592,7 @@ ORDER BY ?workspace`;
       const populateWorkspaceOptions = async (endpoint: string) => {
         // Clear existing options
         workspaceIriSelect.innerHTML = "";
+        status.textContent = "";
 
         // Add loading option
         const loading = document.createElement("option");
@@ -689,6 +645,8 @@ ORDER BY ?workspace`;
             }
           }
         } catch (error) {
+          console.error("Failed to fetch existing workspaces:", error);
+          status.textContent = `The workspaces of this endpoint could not be listed: ${asWorkspaceBackendError(error).message}`;
           workspaceIriSelect.innerHTML = "";
           workspaceIriSelect.disabled = false;
 
@@ -810,6 +768,12 @@ ORDER BY ?workspace`;
       }
       close();
       this.render();
+      // The button that opened the form was drawn again
+      const buttons = Array.from(this.container.querySelectorAll<HTMLButtonElement>("button"));
+      const opener = existing
+        ? buttons.find((button) => button.dataset.editWorkspace === existing.id)
+        : buttons.find((button) => button.dataset.addWorkspace !== undefined);
+      opener?.focus();
     };
 
     footer.appendChild(cancelBtn);
@@ -839,6 +803,9 @@ ORDER BY ?workspace`;
     const label = document.createElement("div");
     addClass(label, "settingsFieldLabel");
     label.textContent = labelText;
+    if (inputEl instanceof HTMLInputElement && !inputEl.hasAttribute("aria-label")) {
+      inputEl.setAttribute("aria-label", labelText);
+    }
 
     wrapper.appendChild(label);
     wrapper.appendChild(inputEl);

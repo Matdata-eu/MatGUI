@@ -347,6 +347,11 @@ export default class PersistentConfig {
     this.setEndpointConfigs(filtered);
   }
 
+  /** The headers the embedding page gives for requests to a workspace at this address; they are never stored */
+  public async getWorkspaceHeaders(endpoint: string): Promise<{ [name: string]: string } | undefined> {
+    return this.yasgui.config.workspaceHeaders?.(endpoint);
+  }
+
   public getWorkspaces(): WorkspaceConfig[] {
     return this.persistedJson.workspaces || [];
   }

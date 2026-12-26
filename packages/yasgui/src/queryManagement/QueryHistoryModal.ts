@@ -1,3 +1,4 @@
+import { trapTabKey } from "../focusUtils";
 import type Yasgui from "../index";
 import { addClass, removeClass } from "@matdata/yasgui-utils";
 import { getWorkspaceBackend } from "./backends/getWorkspaceBackend";
@@ -44,6 +45,7 @@ export default class QueryHistoryModal {
     addClass(this.modalEl, "queryHistoryModal");
     this.modalEl.setAttribute("role", "dialog");
     this.modalEl.setAttribute("aria-modal", "true");
+    this.modalEl.tabIndex = -1;
     this.modalEl.addEventListener("click", (e) => e.stopPropagation());
 
     // ── Header ───────────────────────────────────────────────────────────────
@@ -149,6 +151,8 @@ export default class QueryHistoryModal {
 
   /** Bound keydown handler stored so it can be removed on close. */
   private readonly onKeyDown = (e: KeyboardEvent) => {
+    // Tab and Shift+Tab stay inside the dialog (it is aria-modal)
+    if (trapTabKey(this.modalEl, e)) return;
     if (e.key === "Escape") {
       e.stopPropagation();
       this.close();

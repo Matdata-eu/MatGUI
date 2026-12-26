@@ -93,6 +93,12 @@ function mapHttpError(status: number, message?: string): WorkspaceBackendError {
   return new WorkspaceBackendError("UNKNOWN", message || `HTTP ${status}`);
 }
 
+/** What a request to the endpoint of a workspace is sent with */
+export interface WorkspaceAuth {
+  headers: Record<string, string>;
+  redirect?: RequestRedirect;
+}
+
 export default class SparqlWorkspaceBackend implements WorkspaceBackend {
   public readonly type = "sparql" as const;
 
@@ -100,19 +106,19 @@ export default class SparqlWorkspaceBackend implements WorkspaceBackend {
     private config: SparqlWorkspaceConfig,
     private options?: {
       authHeaders?: Record<string, string>;
-      getAuthHeaders?: () => Promise<Record<string, string> | undefined>;
+      getAuth?: () => Promise<WorkspaceAuth | undefined>;
     },
   ) {}
 
-  private async resolveAuthHeaders(): Promise<Record<string, string>> {
+  private async resolveAuth(): Promise<WorkspaceAuth> {
     try {
-      const dynamic = await this.options?.getAuthHeaders?.();
+      const dynamic = await this.options?.getAuth?.();
       if (dynamic) return dynamic;
     } catch (e) {
       // Best-effort: if auth refresh fails, continue without auth so the endpoint can return a clear 401/403.
       console.error("Failed to resolve SPARQL auth headers", e);
     }
-    return this.options?.authHeaders || {};
+    return { headers: this.options?.authHeaders || {} };
   }
 
   private async sparqlQuery<T = SparqlJsonResults>(query: string): Promise<T> {
@@ -120,7 +126,7 @@ export default class SparqlWorkspaceBackend implements WorkspaceBackend {
     body.set("query", query);
     if (this.config.defaultGraph) body.set("default-graph-uri", this.config.defaultGraph);
 
-    const authHeaders = await this.resolveAuthHeaders();
+    const auth = await this.resolveAuth();
 
     let res: Response;
     try {
@@ -129,8 +135,9 @@ export default class SparqlWorkspaceBackend implements WorkspaceBackend {
         headers: {
           Accept: "application/sparql-results+json",
           "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-          ...authHeaders,
+          ...auth.headers,
         },
+        ...(auth.redirect ? { redirect: auth.redirect } : {}),
         body: body.toString(),
       });
     } catch (e) {
@@ -174,7 +181,7 @@ export default class SparqlWorkspaceBackend implements WorkspaceBackend {
     body.set("update", update);
     // No dataset parameters: the graph is named in the update itself (see withClause/insertData).
 
-    const authHeaders = await this.resolveAuthHeaders();
+    const auth = await this.resolveAuth();
 
     let res: Response;
     try {
@@ -183,8 +190,9 @@ export default class SparqlWorkspaceBackend implements WorkspaceBackend {
         headers: {
           Accept: "application/sparql-results+json, */*",
           "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-          ...authHeaders,
+          ...auth.headers,
         },
+        ...(auth.redirect ? { redirect: auth.redirect } : {}),
         body: body.toString(),
       });
     } catch (e) {
@@ -218,6 +226,20 @@ export default class SparqlWorkspaceBackend implements WorkspaceBackend {
   async validateAccess(): Promise<void> {
     // Minimal check: endpoint is reachable and accepts SELECT.
     await this.sparqlQuery(`SELECT (1 AS ?ok) WHERE {} LIMIT 1`);
+  }
+
+  /** The IRIs of the workspaces in this endpoint, whatever the configured one is */
+  async listWorkspaceIris(): Promise<string[]> {
+    const results = await this.sparqlQuery(`
+PREFIX yasgui: <https://matdata.eu/ns/yasgui#>
+
+SELECT DISTINCT ?workspace WHERE {
+  ?workspace a yasgui:Workspace .
+}
+ORDER BY ?workspace`);
+    return this.getBindings(results)
+      .map((row) => row.workspace?.value)
+      .filter((value): value is string => !!value);
   }
 
   async listFolder(folderId?: string): Promise<FolderEntry[]> {

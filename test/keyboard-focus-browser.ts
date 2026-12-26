@@ -57,6 +57,107 @@ describe("Keyboard focus in dialogs and menus", function () {
     expect(await focusedClass()).to.contain("yasgui-settingsButton");
   });
 
+  /** Press Tab until the focused element matches, at most `max` times; the focus must stay in the dialog */
+  async function tabTo(selector: string, dialog: string, max = 30) {
+    for (let i = 0; i < max; i++) {
+      await page.keyboard.press("Tab");
+      expect(await focusInside(dialog), `after ${i + 1} key presses`).to.equal(true);
+      if (await page.evaluate((selector) => !!document.activeElement?.matches(selector), selector)) return;
+    }
+    throw new Error(`Tab does not reach ${selector}`);
+  }
+  const dialogName = (selector: string) =>
+    page.$eval(selector, (el) => {
+      const dialog = el.closest('[role="dialog"][aria-modal="true"]');
+      return document.getElementById(dialog?.getAttribute("aria-labelledby") || "")?.textContent;
+    });
+
+  it("adds a workspace with the keyboard only, and Escape closes the form but not Settings (#350)", async function () {
+    const form = ".workspaceConfigModal";
+    await page.evaluate(() => {
+      (window as any).yasgui.persistentConfig.addOrUpdateEndpoint("http://localhost:40001/no-endpoint", { label: "e" });
+      (window as any).yasgui.getTab().openSettings?.("workspaces");
+    });
+    await page.waitForSelector("[data-add-workspace]", { visible: true });
+    await page.focus("[data-add-workspace]");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(form, { visible: true });
+    expect(await dialogName(form)).to.equal("Add workspace");
+
+    await page.keyboard.press("Escape");
+    expect(await page.$(form)).to.equal(null);
+    expect(await page.$eval(".tabSettingsModal", (el) => el.getClientRects().length)).to.be.greaterThan(0);
+    expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.addWorkspace)).to.equal("");
+
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(form, { visible: true });
+    await page.keyboard.type("Mine");
+    await tabTo('[aria-label="SPARQL endpoint"]', form);
+    await page.keyboard.type("e (");
+    await page.waitForFunction(() =>
+      Array.from(document.querySelectorAll<HTMLOptionElement>('[aria-label="Workspace IRI"] option')).some(
+        (option) => option.value === "__custom__",
+      ),
+    );
+    // The test server has no such endpoint, and the form says so
+    expect(await page.$eval(form, (el) => el.textContent)).to.contain("could not be listed");
+    await page.select('[aria-label="Workspace IRI"]', "__custom__");
+    await tabTo('[aria-label="New workspace IRI"]', form);
+    await page.keyboard.type("https://example.org/ws");
+    await tabTo("#workspaceReadOnly", form);
+    await tabTo(".secondaryButton", form);
+    await tabTo(".primaryButton", form);
+    await page.keyboard.press("Tab");
+    expect(await focusInside(form)).to.equal(true);
+    await tabTo(".primaryButton", form);
+    await page.keyboard.press("Enter");
+    expect(await page.$(form)).to.equal(null);
+    const saved = await page.evaluate(() => (window as any).yasgui.persistentConfig.getWorkspaces());
+    expect(saved).to.have.length(1);
+    expect(saved[0]).to.include({ label: "Mine", workspaceIri: "https://example.org/ws" });
+    expect(await focusInside(".tabSettingsModal")).to.equal(true);
+  });
+
+  it("keeps Tab inside Save as managed query and gives the focus back on Escape (#350)", async function () {
+    const dialog = ".saveManagedQueryModal";
+    await page.evaluate(() => {
+      (window as any).yasgui.persistentConfig.addOrUpdateWorkspace({
+        id: "w",
+        type: "sparql",
+        label: "w",
+        endpoint: "http://localhost:40001/no-endpoint",
+        workspaceIri: "https://example.org/ws",
+      });
+    });
+    await page.focus(".tabPanel.active .cm-content");
+    await page.keyboard.down("Control");
+    await page.keyboard.press("KeyS");
+    await page.keyboard.up("Control");
+    await page.waitForSelector(dialog, { visible: true });
+    expect(await dialogName(dialog)).to.equal("Save as managed query");
+    await tabTo('[type="submit"]', dialog);
+    await tabTo(".closeButton", dialog);
+    await page.keyboard.down("Shift");
+    await page.keyboard.press("Tab");
+    await page.keyboard.up("Shift");
+    expect(await page.evaluate(() => (document.activeElement as HTMLButtonElement).type)).to.equal("submit");
+    await page.keyboard.press("Escape");
+    expect(await page.$(dialog)).to.equal(null);
+    expect(await focusedClass()).to.contain("cm-content");
+  });
+
+  it("keeps Tab inside What's new (#350)", async function () {
+    await page.focus(".yasgui-helpButton");
+    await page.evaluate(() => (window as any).yasgui.whatsNew.open());
+    await page.waitForSelector(".yasgui-whatsNew__dialog", { visible: true });
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      expect(await focusInside(".yasgui-whatsNew__dialog"), `after ${i + 1} key presses`).to.equal(true);
+    }
+    await page.keyboard.press("Escape");
+    expect(await focusedClass()).to.contain("yasgui-helpButton");
+  });
+
   it("keeps Tab inside the command palette", async function () {
     await page.focus(".yasgui-settingsButton");
     await page.keyboard.down("Control");

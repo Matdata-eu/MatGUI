@@ -1,3 +1,4 @@
+import { trapTabKey } from "../focusUtils";
 import { addClass } from "@matdata/yasgui-utils";
 import { icon } from "../icons";
 import type Yasgui from "../";
@@ -97,6 +98,9 @@ export default class WhatsNew {
   }
 
   private handleKeydown = (event: KeyboardEvent) => {
+    const dialog = this.overlayEl?.querySelector<HTMLElement>(".yasgui-whatsNew__dialog");
+    // Tab and Shift+Tab stay inside the dialog (it is aria-modal)
+    if (dialog && trapTabKey(dialog, event)) return;
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
@@ -115,6 +119,7 @@ export default class WhatsNew {
     addClass(dialog, "yasgui-whatsNew__dialog");
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-modal", "true");
+    dialog.tabIndex = -1;
     dialog.setAttribute("aria-labelledby", "yasgui-whatsNew-title");
 
     const header = document.createElement("div");
