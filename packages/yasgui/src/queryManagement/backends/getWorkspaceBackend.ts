@@ -1,7 +1,7 @@
 import type { WorkspaceConfig } from "../types";
 import type { WorkspaceBackend } from "./WorkspaceBackend";
 import GitWorkspaceBackend from "./GitWorkspaceBackend";
-import SparqlWorkspaceBackend from "./SparqlWorkspaceBackend";
+import SparqlWorkspaceBackend, { type WorkspaceAuth } from "./SparqlWorkspaceBackend";
 import ReadOnlyWorkspaceBackend from "./ReadOnlyWorkspaceBackend";
 import HttpWorkspaceBackend from "./HttpWorkspaceBackend";
 import { GithubProviderClient } from "./GithubProviderClient";
@@ -103,6 +103,21 @@ async function resolveSparqlAuthHeadersWithRefresh(persistentConfig: PersistentC
   return resolveSparqlAuthHeaders(persistentConfig, endpoint);
 }
 
+/**
+ * What a request to a SPARQL workspace is sent with: the authentication the user stored for the endpoint, or else
+ * the headers that the embedding page gives for this address (`workspaceHeaders`), which are never stored.
+ */
+export async function resolveWorkspaceAuth(
+  persistentConfig: PersistentConfig,
+  endpoint: string,
+): Promise<WorkspaceAuth | undefined> {
+  const own = await resolveSparqlAuthHeadersWithRefresh(persistentConfig, endpoint);
+  if (own) return { headers: own };
+  const given = await persistentConfig.getWorkspaceHeaders?.(endpoint);
+  // The page gave them for this address, so they must not follow a redirect to another one
+  return given && Object.keys(given).length ? { headers: given, redirect: "error" } : undefined;
+}
+
 export function getWorkspaceBackend(
   config: WorkspaceConfig,
   options?: {
@@ -141,6 +156,6 @@ function createWorkspaceBackend(
   }
 
   return new SparqlWorkspaceBackend(config, {
-    getAuthHeaders: () => resolveSparqlAuthHeadersWithRefresh(persistentConfig, config.endpoint),
+    getAuth: () => resolveWorkspaceAuth(persistentConfig, config.endpoint),
   });
 }

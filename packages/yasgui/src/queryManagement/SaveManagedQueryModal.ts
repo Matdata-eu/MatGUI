@@ -1,6 +1,7 @@
 import type Yasgui from "../index";
 import { addClass, removeClass } from "@matdata/yasgui-utils";
 import { getWorkspaceBackend } from "./backends/getWorkspaceBackend";
+import { openModalKeys } from "../focusUtils";
 import { normalizeQueryFilename } from "./normalizeQueryFilename";
 import { getWritableWorkspaces } from "./readOnlyWorkspace";
 import type { FolderEntry, WorkspaceConfig } from "./types";
@@ -14,6 +15,8 @@ export interface SaveManagedQueryModalResult {
   filename: string;
   message?: string;
 }
+
+let modalCounter = 0;
 
 export default class SaveManagedQueryModal {
   private yasgui: Yasgui;
@@ -49,6 +52,8 @@ export default class SaveManagedQueryModal {
   private folderPickerOpen = false;
   private folderBrowsePath = "";
   private mouseDownOnOverlay = false;
+  /** Ends the key handling of the open dialog and gives the focus back */
+  private releaseKeys?: () => void;
 
   private resolve?: (value: SaveManagedQueryModalResult) => void;
   private reject?: (reason?: unknown) => void;
@@ -63,6 +68,9 @@ export default class SaveManagedQueryModal {
 
     this.modalEl = document.createElement("div");
     addClass(this.modalEl, "saveManagedQueryModal");
+    this.modalEl.setAttribute("role", "dialog");
+    this.modalEl.setAttribute("aria-modal", "true");
+    this.modalEl.tabIndex = -1;
     this.modalEl.addEventListener("click", (e) => e.stopPropagation());
 
     const headerEl = document.createElement("div");
@@ -70,6 +78,8 @@ export default class SaveManagedQueryModal {
 
     const titleEl = document.createElement("h2");
     titleEl.textContent = "Save as managed query";
+    titleEl.id = `saveManagedQueryModal-title-${++modalCounter}`;
+    this.modalEl.setAttribute("aria-labelledby", titleEl.id);
     this.titleEl = titleEl;
 
     const closeBtn = document.createElement("button");
@@ -271,14 +281,6 @@ export default class SaveManagedQueryModal {
       this.mouseDownOnOverlay = false;
     });
 
-    document.addEventListener("keydown", (e) => {
-      if (!this.isOpen()) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        this.cancel();
-      }
-    });
-
     this.close();
   }
 
@@ -334,16 +336,16 @@ export default class SaveManagedQueryModal {
     return rowEl;
   }
 
-  private isOpen(): boolean {
-    return this.overlayEl.classList.contains("open");
-  }
-
   private open() {
     addClass(this.overlayEl, "open");
+    this.releaseKeys?.();
+    this.releaseKeys = openModalKeys({ dialog: this.modalEl, onEscape: () => this.cancel() });
   }
 
   private close() {
     removeClass(this.overlayEl, "open");
+    this.releaseKeys?.();
+    this.releaseKeys = undefined;
   }
 
   private cancel() {

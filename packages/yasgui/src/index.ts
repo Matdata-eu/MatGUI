@@ -133,6 +133,15 @@ export interface Config<EndpointObject extends CatalogueItem = CatalogueItem> {
    * oauth2Auth and headers). By default they are only sent to `requestConfig.endpoint`.
    */
   credentialEndpoints?: string[];
+  /**
+   * Headers for the requests of a workspace in a SPARQL endpoint (saved queries), for example the key of the
+   * page's signed-in user. Called for every request with the address it goes to; return nothing for an address
+   * that must not receive them. The headers are not stored, and a request that has them does not follow
+   * redirects. Not used for an endpoint that the user stored an authentication for.
+   */
+  workspaceHeaders?: (
+    endpoint: string,
+  ) => { [name: string]: string } | undefined | Promise<{ [name: string]: string } | undefined>;
   contextMenuContainer: HTMLElement | undefined;
   theme?: Theme;
   showThemeToggle?: boolean;

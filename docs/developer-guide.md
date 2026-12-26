@@ -684,6 +684,10 @@ interface Config {
   // (by default only requestConfig.endpoint receives them)
   credentialEndpoints?: string[];
 
+  // Headers for the requests of a workspace in a SPARQL endpoint (saved queries), asked for per request
+  // with the address it goes to. Never stored; return undefined for an address that must not get them
+  workspaceHeaders?: (endpoint: string) => Record<string, string> | undefined | Promise<Record<string, string> | undefined>;
+
   // Default tab name
   tabName: string;  // default: "Query"
 
@@ -1714,6 +1718,19 @@ const yasgui = new Yasgui(document.getElementById("yasgui"), {
   credentialEndpoints: ["https://api.example.com/sparql-other"]
 });
 ```
+
+#### Headers for Saved Queries
+
+A workspace in a SPARQL endpoint sends its own requests, to list and to save queries. They use the authentication that the user stored for that endpoint in the settings, not `requestConfig`. A page that already knows the user can give the headers itself with `workspaceHeaders`:
+
+```javascript
+const yasgui = new Yasgui(document.getElementById("yasgui"), {
+  workspaceHeaders: (endpoint) =>
+    new URL(endpoint).origin === location.origin ? { Authorization: `Bearer ${currentToken()}` } : undefined
+});
+```
+
+The function is called for every request with the address it goes to, so check that address: users can add workspaces on any server. The headers are never stored in the browser, and a request that carries them does not follow redirects. When the user stored an authentication for the endpoint, that one is used and the function is not called.
 
 #### Managing Endpoint Configurations
 
