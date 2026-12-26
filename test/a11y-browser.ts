@@ -103,4 +103,69 @@ describe("Accessibility of the MatGUI page", function () {
     await page.keyboard.press("Tab");
     expect(await focused()).to.equal("addTab");
   });
+
+  /** Waits until the splitter says the size its element has, and returns what it says */
+  async function splitterValue(splitter: string, element: string, side: "width" | "height") {
+    await page.waitForFunction(
+      (splitter, element, side) => {
+        const size = document.querySelector(element)!.getBoundingClientRect()[side];
+        const now = document.querySelector(splitter)!.getAttribute("aria-valuenow");
+        return now !== null && Math.abs(Number(now) - size) <= 1;
+      },
+      { timeout: 3000 },
+      splitter,
+      element,
+      side,
+    );
+    const [min, now, max] = await page.$eval(splitter, (el) =>
+      ["min", "now", "max"].map((name) => Number(el.getAttribute(`aria-value${name}`) ?? NaN)),
+    );
+    expect(now).to.be.within(min, max);
+    return now;
+  }
+  async function drag(splitter: string, x: number, y: number) {
+    const box = (await (await page.$(splitter))!.boundingBox())!;
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + x, from.y + y, { steps: 4 });
+    await page.mouse.up();
+  }
+
+  it("says where the resize bar of the editor is, also after it moved (#348)", async function () {
+    await page.setViewport({ width: 1400, height: 900 });
+    const bar = ".tabPanel.active .horizontalResizeWrapper";
+    const value = () => splitterValue(bar, ".tabPanel.active .yasqe .cm-editor", "height");
+    const start = await value();
+    await drag(bar, 0, 90);
+    expect(await value()).to.equal(start + 90);
+    await page.focus(bar);
+    await page.keyboard.press("ArrowUp");
+    expect(await value()).to.equal(start + 70);
+    await page.evaluate(() => (window as any).yasgui.getTab().getYasqe().setValue("# line\n".repeat(80)));
+    await page.click(bar, { count: 2 });
+    await page.waitForFunction((bar) => Number(document.querySelector(bar)!.ariaValueNow) > 900, {}, bar);
+    await value();
+  });
+
+  it("says where the splitters of the results and the side panel are, also after they moved (#348)", async function () {
+    await page.setViewport({ width: 1400, height: 900 });
+    await page.click(".yasgui-sidePanel__expand");
+    const panel = ".yasgui-sidePanel__resizer";
+    const panelValue = () => splitterValue(panel, ".yasgui-sidePanel", "width");
+    const panelStart = await panelValue();
+    await page.focus(panel);
+    await page.keyboard.press("ArrowRight");
+    expect(await panelValue()).to.equal(panelStart + 20);
+
+    await page.evaluate(() => (window as any).yasgui.getTab().toggleOrientation());
+    const split = ".tabPanel.active .verticalResizeWrapper";
+    await page.waitForSelector(split, { visible: true });
+    const splitValue = () => splitterValue(split, ".tabPanel.active .editorwrapper", "width");
+    const splitStart = await splitValue();
+    await drag(split, -50, 0);
+    expect(await splitValue()).to.be.closeTo(splitStart - 50, 1);
+    await page.click(split, { count: 2 });
+    expect(await splitValue()).to.be.closeTo(splitStart, 1);
+  });
 });
