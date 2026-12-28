@@ -115,6 +115,8 @@ export default class SidePanel {
     this.resizerEl.setAttribute("role", "separator");
     this.resizerEl.setAttribute("aria-orientation", "vertical");
     this.resizerEl.setAttribute("aria-label", "Resize the side panel (arrow keys)");
+    this.resizerEl.setAttribute("aria-valuemin", String(MIN_WIDTH));
+    this.resizerEl.setAttribute("aria-valuemax", String(MAX_WIDTH));
     this.resizerEl.tabIndex = 0;
     this.resizerEl.addEventListener("pointerdown", this.startResize);
     this.resizerEl.addEventListener("keydown", this.handleResizerKeydown);
@@ -367,7 +369,7 @@ export default class SidePanel {
     this.rootEl.classList.toggle("pinned", pinned);
     this.rootEl.classList.toggle("hasTabs", visibleCount > 1);
     this.rootEl.classList.toggle("hasViews", visibleCount > 0);
-    this.rootEl.style.setProperty("--yasgui-side-panel-width", `${this.clampWidth(this.state.width)}px`);
+    this.showWidth(this.clampWidth(this.state.width));
     this.pinButton.setAttribute("aria-pressed", String(pinned));
     this.pinButton.title = pinned ? "Unpin panel" : "Pin panel (keep it open)";
     this.pinButton.setAttribute("aria-label", this.pinButton.title);
@@ -410,7 +412,12 @@ export default class SidePanel {
   private setResizeWidth(width: number) {
     const max = Math.min(MAX_WIDTH, this.yasgui.rootEl.getBoundingClientRect().width * 0.6);
     this.state.width = Math.round(Math.max(MIN_WIDTH, Math.min(max, width)));
-    this.rootEl.style.setProperty("--yasgui-side-panel-width", `${this.state.width}px`);
+    this.showWidth(this.state.width);
+  }
+
+  private showWidth(width: number) {
+    this.rootEl.style.setProperty("--yasgui-side-panel-width", `${width}px`);
+    this.resizerEl.setAttribute("aria-valuenow", String(width));
   }
 
   private doResize = (event: PointerEvent) => {

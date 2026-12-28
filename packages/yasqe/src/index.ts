@@ -106,6 +106,9 @@ const EDITOR_OPTION_KEYS: (keyof EditorOptions)[] = [
   "viewportMargin",
 ];
 
+/** The lowest the splitter makes the editor, in pixels */
+const MIN_EDITOR_HEIGHT = 60;
+
 function mergeConfig(conf: PartialConfig): Config {
   // Use mergeWith to replace arrays instead of merging them by index
   // This ensures that snippets: [] properly overrides default snippets
@@ -152,6 +155,7 @@ export class Yasqe extends EditorFacade {
   private closeMapPopupHandler: (() => void) | undefined;
   private isFullscreen: boolean = false;
   private horizontalResizeWrapper?: HTMLDivElement;
+  private resizerObserver?: ResizeObserver;
   private snippetsBar?: HTMLDivElement;
   private snippetsClickHandler?: (e: MouseEvent) => void;
   private snippetsResizeHandler?: () => void;
@@ -1298,7 +1302,21 @@ export class Yasqe extends EditorFacade {
     this.horizontalResizeWrapper.addEventListener("keydown", this.handleResizerKeydown);
     this.horizontalResizeWrapper.addEventListener("dblclick", this.expandEditor);
     this.rootEl.appendChild(this.horizontalResizeWrapper);
+    this.updateResizerValue();
+    if (typeof ResizeObserver !== "undefined") {
+      // Not only the splitter changes the height: so do a longer query and showing a hidden tab
+      this.resizerObserver = new ResizeObserver(this.updateResizerValue);
+      this.resizerObserver.observe(this.getWrapperElement());
+    }
   }
+  /** Tell assistive technology where the splitter is: the height of the editor in pixels */
+  private updateResizerValue = () => {
+    const height = Math.max(MIN_EDITOR_HEIGHT, Math.round(this.getWrapperElement().getBoundingClientRect().height));
+    this.horizontalResizeWrapper?.setAttribute("aria-valuemin", String(MIN_EDITOR_HEIGHT));
+    // The editor can be made higher than the window, there is no real maximum
+    this.horizontalResizeWrapper?.setAttribute("aria-valuemax", String(Math.max(height, window.innerHeight)));
+    this.horizontalResizeWrapper?.setAttribute("aria-valuenow", String(height));
+  };
   // Pointer position and editor height when the drag started: the editor grows or shrinks by exactly
   // as much as the pointer moves, so it doesn't jump on the first move
   private dragStart?: { y: number; height: number };
@@ -1318,7 +1336,7 @@ export class Yasqe extends EditorFacade {
     event.preventDefault();
     const step = (event.shiftKey ? 100 : 20) * (event.key === "ArrowUp" ? -1 : 1);
     const height = this.getWrapperElement().getBoundingClientRect().height + step;
-    this.getWrapperElement().style.height = Math.max(60, Math.round(height)) + "px";
+    this.getWrapperElement().style.height = Math.max(MIN_EDITOR_HEIGHT, Math.round(height)) + "px";
     this.finishResize();
   };
   private calculateDragOffset(event: MouseEvent, rootEl: HTMLElement) {
@@ -1337,7 +1355,7 @@ export class Yasqe extends EditorFacade {
     const height = this.dragStart
       ? this.dragStart.height + event.clientY - this.dragStart.y
       : this.calculateDragOffset(event, this.rootEl);
-    this.getWrapperElement().style.height = Math.max(60, Math.round(height)) + "px";
+    this.getWrapperElement().style.height = Math.max(MIN_EDITOR_HEIGHT, Math.round(height)) + "px";
   };
   private stopDrag = () => {
     removeClass(this.horizontalResizeWrapper, "resizing");
@@ -2335,6 +2353,7 @@ export class Yasqe extends EditorFacade {
     hideTooltip(this);
     this.closeMapPopupHandler?.();
     this.unregisterEventListeners();
+    this.resizerObserver?.disconnect();
     this.horizontalResizeWrapper?.removeEventListener("pointerdown", this.initDrag, false);
     this.horizontalResizeWrapper?.removeEventListener("keydown", this.handleResizerKeydown);
     document.documentElement.removeEventListener("pointermove", this.doDrag, false);
