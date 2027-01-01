@@ -1830,9 +1830,11 @@ Displays SELECT query results in an interactive, high-performance table with adv
 - **Dynamic Theming**: Automatically adapts to Matgui light/dark theme changes
 - **Customizable Display**:
   - **URI Display**: Toggle between full URIs and prefixed abbreviations (e.g., `foaf:name`). An IRI without a known prefix is shown without its `https://` (e.g., `dbpedia.org/sparql`)
+  - **Labels**: Show the label of a resource instead of its IRI (see below)
   - **Datatypes**: Show/hide datatype annotations on literals (e.g., `"42"^^xsd:integer`)
   - **Ellipsis Mode**: Truncate long cell content with "..." (hover for tooltip or click for modal)
   - **Fit Controls**: Fit table to data width or window width
+- **Labels instead of IRIs**: Turn on **Labels** in View settings and IRI cells show the resource's label, fetched from the endpoint in the background. The first of `rdfs:label`, `skos:prefLabel`, `dcterms:title`, `dc:title`, `schema:name`, `foaf:name`, `skos:notation` that the resource has is used (the same list as the graph view), in your browser's language, else without language, else English. **Label from** picks one predicate instead, typed as a prefixed name (`skos:notation`) or a full IRI; leave it empty for automatic. Only the rows on screen are looked up, in batches, and labels are remembered per endpoint, so scrolling back costs no new query. The IRI stays the link, the Ctrl+click and right-click target and is shown in the tooltip; copies and downloads keep the IRIs. Sorting and search use the labels loaded so far. An IRI without a label is shown full or short as set by **URI Display**
 - **Smart Formatters**: Auto-render columns based on variable name suffixes — `stars` (star ratings, for values from 0 to 5), `percent` (progress bars that show the real value; only the bar is limited to 0-100), `image` (images), `color`/`colour` (color swatches), and `description` (wrapping text)
 - **Decimal Places**: Configure a fixed number of fraction digits for `xsd:float`, `xsd:double`, and `xsd:decimal` literals, or leave unset to show raw values. A number that would lose too much this way keeps three significant digits (`0.000123456` shows as `0.000123`, not `0.00`); the tooltip, copies and exports always have the full value
 - **Describe Resource**: Ctrl+click (or Cmd+click on macOS) any URI to run a background query for the triples where it is the **subject**, or Ctrl+Shift+click for the triples where it is the **object**, and view them in a modal. Right-click a URI for the same options, to run them as a new query that replaces the editor query, or to copy the URI with **Copy URI**
@@ -1843,6 +1845,7 @@ Displays SELECT query results in an interactive, high-performance table with adv
 - **Search**: Text field to filter rows in real-time with highlighted matches
 - **Display**: Dropdown with display options:
   - **URI Display**: Toggle between abbreviated (prefix:localName) and full URI display
+  - **Labels**: Show labels instead of IRIs; **Label from** sets the predicate (empty = automatic)
   - **Datatypes**: Toggle visibility of datatype annotations on literal values
   - **Ellipsis**: Toggle content truncation for long values (hover shows tooltip)
   - **Smart Formatters**: Toggle convention-based rendering for columns ending in `stars`, `percent`, `image`, `color`/`colour`, or `description`
@@ -1873,12 +1876,12 @@ Displays SELECT query results in an interactive, high-performance table with adv
 - Click and drag to select cell ranges, then Ctrl+C to copy (while a text field has focus, or text is selected, Ctrl+C copies that text instead)
 - Use copy buttons to export entire table in different formats
 - Use fit controls to optimize column widths
-- Open the **Display** dropdown to toggle URI mode, datatypes, ellipsis, smart formatters, and set decimal places
+- Open the **Display** dropdown to toggle URI mode, labels, datatypes, ellipsis, smart formatters, and set decimal places
 - Use columns named with smart-formatter suffixes (e.g., `ratingStars`, `completionPercent`) for automatic visual formatting
 - Ctrl+click (or Cmd+click) any URI to see its triples as subject, Ctrl+Shift+click to see them as object, or right-click the URI for more options
 - In the describe modal, keep Ctrl+clicking URIs to hop from resource to resource; use ◀ / ▶ (or `Alt+←` / `Alt+→`) to go back and forward, and ⏮ to return to the first resource
 - Use YASR's download button for CSV file export
-- Preferences (display options, decimal places, column widths, link prefix) are saved to localStorage
+- Preferences (display options, labels and "Label from", decimal places, column widths, link prefix) are saved to localStorage
 - From the keyboard: Tab to a column header and press Enter or Space to sort; on a URI, press the Menu key to open its menu (arrow keys to move, Escape to close); open Fit, Copy, View settings or Link with Enter or Arrow Down, and close them with Escape
 
 **More Information:**
