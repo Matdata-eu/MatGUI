@@ -101,13 +101,20 @@
 
   .CodeMirror-foldmarker,
   .cm-foldPlaceholder {
-    color: #6e2500;
+    // Theme token so the placeholder of folded prefixes stays readable
+    // (4.5:1 or more) on the light and the dark editor.
+    color: var(--yasgui-highlight-ink, #6e4d00);
     text-shadow:
       #ff935e 1px 1px 2px,
       #ff935e -1px -1px 2px,
       #ff935e 1px -1px 2px,
       #ff935e -1px 1px 2px;
     font-size: 19px;
+  }
+  [data-theme="dark"] & .CodeMirror-foldmarker,
+  [data-theme="dark"] & .cm-foldPlaceholder {
+    // The orange halo blurs the light ink on the dark editor.
+    text-shadow: none;
   }
   .cm-foldPlaceholder {
     background: transparent;

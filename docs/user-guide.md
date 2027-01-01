@@ -2616,7 +2616,7 @@ Master Matgui with these keyboard shortcuts for faster querying.
 Navigation and interaction depend on the active plugin. Most plugins support:
 
 - **Mouse wheel**: Scroll through results
-- **Arrow keys**: Navigate table cells (in Table plugin)
+- **Tab / Shift+Tab**: Move between the links of the results (in the Table plugin, also through results longer than the screen)
 - **Click**: Select/interact with elements
 - **Ctrl+Click / Ctrl+Shift+Click** (on a URI in the Table or Geo plugin): Show the triples where the URI is the subject / object in a describe modal
 - **Alt+← / Alt+→** (in a describe modal): Go back / forward through the resources you hopped to
