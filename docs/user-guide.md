@@ -2174,7 +2174,7 @@ The map toolbar includes several controls:
 | Layers | Top-right | Toggle basemaps and switch geometry column overlays on/off. |
 | Style | Top-right | Set default color, opacity, fill, stroke width, and marker radius. |
 | Simplify | Top-right | Live tolerance slider to reduce geometry complexity. |
-| Drawing | Top-left | Draw a rectangle or polygon to generate a spatial SPARQL filter. |
+| Drawing | Top-left | Draw a rectangle or polygon to generate a spatial SPARQL filter for the query's geometry variable. |
 | Export | Top-right | Download or copy results in multiple formats. |
 | Coordinate readout | Bottom | Shows the cursor's lat/lon position. |
 | Attribution | Bottom-right | Basemap attribution. |
@@ -2257,18 +2257,25 @@ When heatmap mode is enabled, point features are rendered as a colour-gradient i
 
 **Drawing Spatial Filters:**
 
-Use the drawing tools (rectangle or polygon) to select an area on the map. After you finish drawing, a panel displays a GeoSPARQL `sfWithin` filter snippet:
+Use the drawing tools (**Rectangle** or **Polygon** in the toolbar; right-click finishes a polygon) to select an area on the map. After you finish drawing, a panel displays a filter for the variable the map's geometries come from. For a query that returns its geometry as `?location`:
 
 ```sparql
-FILTER(geof:sfWithin(?geom, "POLYGON((...))"^^geo:wktLiteral))
+FILTER(geof:sfWithin(?location, "POLYGON((4.30 50.80, 4.40 50.80, 4.40 50.90, 4.30 50.90, 4.30 50.80))"^^geo:wktLiteral))
 ```
 
-Click **Copy** to copy it to the clipboard, then paste it into your SPARQL query to restrict results to that area. Required prefixes:
+Click **Copy** to copy it to the clipboard, then paste it into the `WHERE` clause of your query to restrict results to that area.
+
+- The area is written in the coordinate system of that variable's values, with the CRS IRI in front when it isn't plain longitude/latitude.
+- When the results have several geometry variables, pick the one to filter on in the **Variable** list of the panel. It starts on the first one whose layer is shown on the map.
+- When the points on the map come from latitude and longitude variables (and the query has no geometry variable), the panel gives a **bounding box filter** on those variables instead, for example `FILTER(?lat >= 50.8 && ?lat <= 50.9 && ?long >= 4.3 && ?long <= 4.4)`. For a polygon this is the polygon's bounding box.
+- The filter uses the prefix names your query already has for the GeoSPARQL namespaces. When the query doesn't declare them, the panel lists the `PREFIX` lines to add at the top of the query, with a **Copy prefixes** button:
 
 ```sparql
 PREFIX geo:  <http://www.opengis.net/ont/geosparql#>
 PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 ```
+
+If you run another query while the area is still on the map, the filter is rebuilt for the new results.
 
 ---
 
